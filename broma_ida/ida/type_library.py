@@ -47,6 +47,12 @@ def native_void_type() -> ida_tinfo_t:
     return t
 
 
+def create_pointer(tif: ida_tinfo_t) -> ida_tinfo_t:
+    ptr = ida_tinfo_t()
+    ptr.create_ptr(tif)
+    return ptr
+
+
 def declare_forward_decl(name: str, folder: str | None = dirtree.FORWARD_FOLDER) -> ida_tinfo_t | None:
     """Registers `name` in the til as a forward-declaration."""
     if not _CLASS_NAME_RE.match(name):

@@ -1,4 +1,5 @@
 from collections import Counter, defaultdict
+from dataclasses import dataclass
 from enum import IntEnum
 from re import compile, fullmatch
 from typing import Iterable
@@ -17,13 +18,11 @@ from ida_typeinf import (
     udt_type_data_t as ida_udt_type_data_t,
     funcarg_t as ida_funcarg_t,
     tinfo_t as ida_tinfo_t,
-    argloc_t as ida_argloc_t,
     apply_tinfo, print_tinfo,
     PRTYPE_1LINE,
-    TINFO_DEFINITE, CM_CC_MASK,
+    TINFO_DEFINITE,
     FAI_RETPTR, FAI_STRUCT,
     FTI_NORET, FTI_PURE,
-    FTI_CTOR, FTI_DTOR,
     FTI_STATIC, FTI_VIRTUAL, FTI_CONST,
     CM_CC_INVALID, CM_CC_UNKNOWN, CM_CC_VOIDARG,
     CM_CC_CDECL, CM_CC_ELLIPSIS, CM_CC_STDCALL,
@@ -33,17 +32,17 @@ from ida_typeinf import (
 from ida_nalt import (
     get_tinfo
 )
-from ida_ida import inf_get_cc_cm
 from idautils import Names
 
 from broma_ida.data.data_manager import DataManager
 from broma_ida.utils import CppUtils
+from broma_ida.models.abi import ClassAbi, ClassShape
 from broma_ida.models.argtype import ArgType, RetType
 from broma_ida.ida.env import get_binary_info
 from broma_ida.ida.type_library import (
     resolve_type_tinfo, resolve_bare_type,
     same_declared_type,
-    native_int_type
+    native_int_type, create_pointer
 )
 
 
@@ -126,22 +125,6 @@ def _params_match(
     return True
 
 
-def can_return_in_registers(tif: ida_tinfo_t) -> bool:
-    """
-    Checks if the given tinfo_t would return in
-    registers, or the stack instead.
-    """
-    try:
-        from ida_typeinf import calc_retloc
-        retloc = ida_argloc_t()
-        if calc_retloc(retloc, tif, inf_get_cc_cm() & CM_CC_MASK):
-            return retloc.has_reg() and not retloc.has_stkoff()
-    except ImportError:
-        pass
-
-    return tif.get_size() in get_binary_info().profile.reg_return_sizes
-
-
 def resolve_calling_convention(existing_cc: int, is_variadic: bool) -> int:
     if not is_variadic:
         # keep IDA's cc, but never carry an ellipsis cc onto a non-variadic prototype
@@ -155,13 +138,152 @@ def resolve_calling_convention(existing_cc: int, is_variadic: bool) -> int:
     return cc
 
 
+# add any new flags for function parameters to this if they are implemented
+_MANAGED_FAI = FAI_RETPTR | FAI_STRUCT
+"""The set of funcarg flags that are applied and checked for."""
+
+
+class _Unresolved(Exception):
+    """A type of the binding couldn't be resolved against IDA's type library."""
+
+    def __init__(self, kind: str, type_name: str, name: str = "") -> None:
+        who = f" '{name}'" if name else ""
+        super().__init__(f"{kind}{who} of type '{type_name}'")
+        self.kind = kind
+
+
+@dataclass
+class _ProtoArg:
+    name: str
+    type: ida_tinfo_t
+    flags: int = 0
+    role: str = "param"
+    """'retptr' | 'this' | 'param', picks the mismatch reason."""
+
+
+@dataclass
+class _Proto:
+    """The complete low-level prototype a binding should have in IDA."""
+
+    cc: int
+    flags: int
+    rettype: ida_tinfo_t
+    args: list[_ProtoArg]
+
+
+class ClassShapes:
+    """Reduces IDA types to the `ClassShape` the ABI rules work with."""
+
+    def __init__(self, known_nontrivials: Iterable[str] = ()) -> None:
+        self._known = frozenset(known_nontrivials)
+        self._nontrivial_cache: dict[str, bool] = {}
+
+    def by_value(self, arg, tif: ida_tinfo_t | None) -> ClassShape | None:
+        """
+        Shape of `arg` when used by value.
+
+        Args:
+            arg (ArgType | RetType): The declared type.
+            tif (tinfo_t | None): Its resolved type.
+
+        Returns:
+            ClassShape | None: None unless this is a complete class
+                passed or returned by value.
+        """
+        if tif is None or arg.is_ptr_or_ref or not tif.is_udt() or tif.is_forward_decl():
+            return None
+
+        size = tif.get_size()
+        return ClassShape(
+            size=size,
+            nontrivial=arg.is_stl or self._is_nontrivial(tif),
+            hfa=size > 16 and self._is_hfa(tif),
+        )
+
+    def _is_nontrivial(self, tif: ida_tinfo_t) -> bool:
+        """Aggregates that always travel through memory, regardless of size."""
+        if tif is None or not tif.is_udt() or tif.is_forward_decl():
+            return False
+
+        key = tif.get_type_name()
+        if isinstance(key, str) and key in self._nontrivial_cache:
+            return self._nontrivial_cache[key]
+
+        result = self._check_nontrivial(tif)
+        if isinstance(key, str):
+            self._nontrivial_cache[key] = result
+        return result
+
+    def _check_nontrivial(self, tif: ida_tinfo_t) -> bool:
+        names = {n for n in (tif.get_type_name(), tif.get_final_type_name()) if isinstance(n, str)}
+
+        # STL types are non-trivial
+        if any(n.startswith("std::") or n in self._known for n in names):
+            return True
+
+        udt = ida_udt_type_data_t()
+        if not tif.get_udt_details(udt):
+            return False
+
+        for member in udt:
+            if member.is_vftable():
+                return True
+
+            mt = member.type
+            while mt.is_array():
+                mt = mt.get_array_element()
+
+            if mt.is_udt() and self._is_nontrivial(mt):
+                return True
+
+        return False
+
+    def _is_hfa(self, tif: ida_tinfo_t) -> bool:
+        """Homogeneous float aggregate: 1 to 4 scalar floats, all the same size."""
+        sizes: list[int] = []
+        return (
+            self._collect_floats(tif, sizes)
+            and 1 <= len(sizes) <= 4
+            and len(set(sizes)) == 1
+        )
+
+    def _collect_floats(self, tif: ida_tinfo_t, out: list[int]) -> bool:
+        """
+        Appends the size of every scalar leaf to `out`.
+        False as soon as there is a non-float, a vtable or more than 4 leaves.
+        """
+        if tif.is_array():
+            count = tif.get_array_nelems()
+            if count > 4:
+                return False
+
+            element = tif.get_array_element()
+            return all(self._collect_floats(element, out) for _ in range(count))
+
+        if tif.is_udt():
+            udt = ida_udt_type_data_t()
+            if not tif.get_udt_details(udt):
+                return False
+
+            return all(
+                not member.is_vftable() and self._collect_floats(member.type, out)
+                for member in udt
+            )
+
+        if not tif.is_floating():
+            return False
+
+        out.append(tif.get_size())
+        return len(out) <= 4
+
+
 class SignatureApplier:
     """
     Used for checking functions against IDA
     and applying correct signatures.
     """
 
-    _known_nontrivials: frozenset
+    _shapes: ClassShapes
 
     checked: int = 0
     applied: int = 0
@@ -169,11 +291,11 @@ class SignatureApplier:
     reasons: Counter[str]
     examples: dict[str, list[str]]
 
-    DERIVED_FTI = FTI_CTOR | FTI_DTOR | FTI_STATIC | FTI_VIRTUAL | FTI_CONST
-    """Function flags that can be derived from Broma."""
+    DERIVED_FTI = FTI_STATIC | FTI_VIRTUAL | FTI_CONST
+    """Function flags that can be derived from Broma into IDA."""
 
     def __init__(self, known_nontrivials: Iterable[str] = ()) -> None:
-        self._known_nontrivials = frozenset(known_nontrivials)
+        self._shapes = ClassShapes(known_nontrivials)
 
         # counter is pretty cool, it has .most_common
         self.reasons: Counter[str] = Counter()
@@ -232,14 +354,19 @@ class SignatureApplier:
 
     @staticmethod
     def derived_flags(binding) -> int:
+        """Infer usable flags for a function in IDA from the binding."""
         # future reference: FTI_HIGH isn't useful for our purpose,
         # because we reconstruct a low-level prototype with explicit
         # `this` and `__return_ptr` arguments
         flags = 0
-        if binding.is_ctor:
-            flags |= FTI_CTOR
-        elif binding.is_dtor:
-            flags |= FTI_DTOR
+
+        # NOTE: these cause crashes in IDA
+        # if you're a hex-rays employee seeing this please do something
+        # if binding.is_ctor:
+        #     flags |= FTI_CTOR
+        # elif binding.is_dtor:
+        #     flags |= FTI_DTOR
+
         if binding.is_static:
             flags |= FTI_STATIC
         if binding.is_virtual:
@@ -250,7 +377,9 @@ class SignatureApplier:
 
     def has_mismatch(self, function, binding) -> str | None:
         """
-        Checks if there is a mismatch between the IDB and a binding.
+        Checks if there is a mismatch between the IDB and a binding,
+        by diffing the IDB against a canonical high-level prototype
+        relevant to the current binary's platform.
 
         Args:
             function (ida_typeinf.func_type_data_t | None):
@@ -261,254 +390,215 @@ class SignatureApplier:
             str | None: Reason for mismatch, or None
                 if there is no mismatch.
         """
-        needs_retptr: bool = False
-
         if function is None:
             return "no type info"
 
-        want_variadic = binding.is_variadic and function.get_cc() in TO_VARARG
-        if (function.get_cc() in VARARG_CCS) != want_variadic:
-            # ':' is start of f-string format specification
-            # '#' appends '0x' to int
-            # 'x' prints int in hex format
-            return f"variadic (IDA cc {function.get_cc():#x}, binding variadic={binding.is_variadic})"
+        try:
+            proto = self._plan(binding, function)
+        except _Unresolved as e:
+            return f"unresolved {e.kind} ({e})"
 
-        if (function.flags & self.DERIVED_FTI) != self.derived_flags(binding):
-            return (
-                f"flags (IDA {function.flags & self.DERIVED_FTI:#x}, "
-                f"expected {self.derived_flags(binding):#x})"
-            )
-
-        expected_rettype = function.rettype
-        funcargs = list(function)
-        if binding.ida_rettype.is_unknown:
-            # keep IDA's own return type, and ignore a retptr it already has
-            funcargs = [a for a in funcargs if not (a.flags & FAI_RETPTR)]
-        else:
-            resolved_ret = resolve_type_tinfo(binding.ida_rettype)
-            needs_retptr = self._needs_retptr(binding.ida_rettype, resolved_ret)
-
-            expected_rettype = resolved_ret
-            if needs_retptr:
-                expected_rettype = ida_tinfo_t()
-                expected_rettype.create_ptr(resolved_ret)
-
-            if expected_rettype is not None and \
-                    not same_declared_type(function.rettype, expected_rettype):
-                return f"rettype (IDA '{function.rettype}' vs expected '{expected_rettype}')"
-
-        itanium_abi = get_binary_info().profile.itanium_abi
-
-        if needs_retptr and itanium_abi:
-            if not funcargs or not funcargs[0].type.equals_to(expected_rettype) \
-                    or not (funcargs[0].flags & FAI_RETPTR):
-                return "retptr missing"
-            funcargs = funcargs[1:]
-
-        # check if a 'ClassName* this' argument would be passed to the function
-        if binding.class_name != "" and not binding.is_static:
-            if not funcargs:
-                return "'this' parameter missing"
-
-            this_arg = funcargs[0]
-            this_tinfo = resolve_type_tinfo(
-                ArgType.for_this(binding.class_name)
-            )
-
-            if this_tinfo is None:
-                return "'this' parameter unresolved"
-
-            # trigger mismatch if the name is auto-generated by IDA
-            type_matches = this_arg.type.equals_to(this_tinfo)
-            name_is_auto = AUTO_NAME_RE.fullmatch(this_arg.name) is not None
-            if not type_matches or name_is_auto:
-                return f"'this' parameter ({'type' if not type_matches else 'auto name'})"
-
-            funcargs = funcargs[1:]
-
-        if needs_retptr and not itanium_abi:
-            if not funcargs or not funcargs[0].type.equals_to(expected_rettype) \
-                    or not (funcargs[0].flags & FAI_RETPTR):
-                return "retptr missing"
-            funcargs = funcargs[1:]
-
-        arg_types = [arg.type for arg in funcargs]
-        if not _params_match(arg_types, binding, strict=True):
-            return (
-                f"param types (IDA ({', '.join(str(t) for t in arg_types)}) "
-                f"vs Broma ({', '.join(p.type for p in binding.parameters)}))"
-            )
-
-        for ida_arg, param in zip(funcargs, binding.parameters):
-            if AUTO_NAME_RE.fullmatch(param.name) is None \
-                    and ida_arg.name != param.name:
-                return f"param name (IDA '{ida_arg.name}' vs Broma '{param.name}')"
-
-        return None
+        return self._diff(function, proto)
 
     def apply(self, ea: int, binding) -> bool:
         """
-        Builds and applies a complete function signature at `ea` by
-        resolving the return type and every parameter against IDA's
-        type library (using `resolve_type_tinfo`),
-        then constructing and applying a `func_type_data_t` directly.
+        Builds the complete function signature of `binding` and
+        applies it at `ea`.
 
         Args:
             ea (int): The function's address.
-            binding: The binding instance to
+            binding (Binding): The binding instance to
                 apply its info to the function.
 
         Returns:
             bool: True on success.
         """
-        resolved_ret: ida_tinfo_t | None = None
-        retptr_entry: tuple[str, ida_tinfo_t, int] | None = None
-        existing_info = None
+        existing = get_function_info(ea)
+        try:
+            proto = self._plan(binding, existing)
+        except _Unresolved as e:
+            print(f"[!] SignatureApplier: couldn't resolve {e} for function at {ea:#x}!")
+            return False
+
+        return self._commit(ea, proto)
+
+    @staticmethod
+    def _resolve(arg, kind: str, name: str = "") -> ida_tinfo_t:
+        tif = resolve_type_tinfo(arg)
+        if tif is None:
+            raise _Unresolved(kind, arg.type, name)
+        return tif
+
+    def _wire_param(self, arg, class_abi: ClassAbi) -> _ProtoArg:
+        """
+        The parameter as IDA's prototype has to spell it.
+        Class that the platform passes by pointer to a
+        caller-made copy become `T *` marked FAI_STRUCT,
+        the same convention as the `__return_ptr` argument.
+        """
+        tif = self._resolve(arg, "parameter", arg.name)
+
+        shape = self._shapes.by_value(arg, tif)
+        if shape is not None and class_abi.passes_by_pointer(shape):
+            return _ProtoArg(arg.name, create_pointer(tif), FAI_STRUCT)
+
+        return _ProtoArg(arg.name, tif)
+
+    def _plan(self, binding, existing) -> _Proto:
+        """
+        The single source of truth for what a binding looks like in IDA.
+        Both `apply` and `has_mismatch` go through this, so they can't drift.
+
+        Args:
+            binding: The binding.
+            existing (func_type_data_t | None): What IDA currently has,
+                used to keep the calling convention, FTI_NORET/FTI_PURE and,
+                for an unknown Broma return type, IDA's own return type.
+
+        Raises:
+            _Unresolved: A type couldn't be resolved.
+        """
+        binfo = get_binary_info()
+        class_abi = binfo.profile.class_abi
 
         ret = binding.ida_rettype
-        existing_info = get_function_info(ea)
+        retptr: _ProtoArg | None = None
+
+        if ret.is_unknown:
+            # keep whatever IDA currently guessed, __return_ptr included
+            if existing is None:
+                rettype = native_int_type()
+            else:
+                rettype = ida_tinfo_t(existing.rettype)
+                retptr = next(
+                    (
+                        _ProtoArg(a.name, ida_tinfo_t(a.type), a.flags, "retptr")
+                        for a in existing if a.flags & FAI_RETPTR
+                    ),
+                    None
+                )
+        else:
+            # process the return type, then decide if we need a __return_ptr argument applied
+            rettype = self._resolve(ret, "return type")
+
+            shape = self._shapes.by_value(ret, rettype)
+            if shape is not None and class_abi.returns_via_hidden_pointer(shape):
+                rettype = create_pointer(rettype)
+                retptr = _ProtoArg("retstr", rettype, FAI_RETPTR | FAI_STRUCT, "retptr")
+
+        this_arg: _ProtoArg | None = None
+        if not binding.is_static and binding.class_name != "":
+            this_tinfo = resolve_type_tinfo(ArgType.for_this(binding.class_name))
+            if this_tinfo is None:
+                raise _Unresolved("'this'", f"{binding.class_name}*")
+
+            this_arg = _ProtoArg("this", this_tinfo, 0, "this")
+
+        params = [self._wire_param(arg, class_abi) for arg in binding.parameters]
+
+        # itanium: retptr then this, msvc: this then retptr
+        args: list[_ProtoArg] = []
+        if retptr is not None and binfo.profile.itanium_abi:
+            args.append(retptr)
+        if this_arg is not None:
+            args.append(this_arg)
+        if retptr is not None and not binfo.profile.itanium_abi:
+            args.append(retptr)
+        args.extend(params)
+
         # if there'll ever be custom calling convention definitions
         # used by bromaida, calc_arglocs might be needed (?)
-        existing_cc = existing_info.get_cc() if existing_info is not None else CallingConvention.UNKNOWN
+        existing_cc = existing.get_cc() if existing is not None else CallingConvention.UNKNOWN
 
-        # process the return type, decide if we need a __return_ptr argument applied
-        if ret.is_unknown:
-            # keep whatever IDA currently guessed
-            final_rettype = (
-                existing_info.rettype if existing_info is not None
-                else native_int_type()
-            )
+        flags = self.derived_flags(binding)
+        if existing is not None:
+            # can't get these from broma (?), derive from IDA itself
+            flags |= existing.flags & (FTI_NORET | FTI_PURE)
 
-            for existing_arg in (list(existing_info) if existing_info is not None else []):
-                # keep a __return_ptr arg if it existed from before
-                if existing_arg.flags & FAI_RETPTR:
-                    retptr_entry = (existing_arg.name, existing_arg.type, existing_arg.flags)
-                    break
+        return _Proto(
+            resolve_calling_convention(existing_cc, binding.is_variadic),
+            flags, rettype, args
+        )
 
-            needs_retptr = retptr_entry is not None
-        else:
-            resolved_ret = resolve_type_tinfo(ret)
-            if resolved_ret is None:
-                print(
-                    "[!] SignatureApplier: Couldn't resolve return type "
-                    f"'{ret.type}' for function at {hex(ea)}!"
+    def _diff(self, function, proto: _Proto) -> str | None:
+        """
+        Check for differences between IDA and the canonical
+        high-level signature relevant to the platform.
+
+        Returns:
+            str | None: Reason why `function` differs from `proto`,
+                or None if it doesn't.
+        """
+        if function.get_cc() != proto.cc:
+            # ':' is start of f-string format specification
+            # '#' appends '0x' to int
+            # 'x' prints int in hex format
+            return f"variadic (IDA cc {function.get_cc():#x}, expected {proto.cc:#x})"
+
+        have = function.flags & self.DERIVED_FTI
+        want = proto.flags & self.DERIVED_FTI
+        if have != want:
+            return f"flags (IDA {have:#x}, expected {want:#x})"
+
+        if not same_declared_type(function.rettype, proto.rettype):
+            return f"rettype (IDA '{function.rettype}' vs expected '{proto.rettype}')"
+
+        actual = list(function)
+        for got, expected in zip(actual, proto.args):
+            if expected.role == "retptr":
+                if not got.type.equals_to(expected.type) or not (got.flags & FAI_RETPTR):
+                    return "retptr missing"
+                continue
+
+            if expected.role == "this":
+                type_matches = got.type.equals_to(expected.type)
+                # trigger mismatch if the name is auto-generated by IDA
+                if not type_matches or AUTO_NAME_RE.fullmatch(got.name) is not None:
+                    return f"'this' parameter ({'type' if not type_matches else 'auto name'})"
+                continue
+
+            if not same_declared_type(got.type, expected.type):
+                return f"param type (IDA '{got.type}' vs expected '{expected.type}')"
+
+            if got.flags & _MANAGED_FAI != expected.flags:
+                return (
+                    f"param flags ('{got.name}': IDA {got.flags & _MANAGED_FAI:#x}, "
+                    f"expected {expected.flags:#x})"
                 )
-                return False
 
-            final_rettype = resolved_ret
-            needs_retptr = self._needs_retptr(ret, resolved_ret)
+            # if Broma parameter name is not auto-generated and IDA parameter name mismatches
+            if AUTO_NAME_RE.fullmatch(expected.name) is None and got.name != expected.name:
+                return f"param name (IDA '{got.name}' vs Broma '{expected.name}')"
 
-            if needs_retptr:
-                retptr_tinfo = ida_tinfo_t()
-                retptr_tinfo.create_ptr(resolved_ret)
-                retptr_entry = ("retstr", retptr_tinfo, FAI_RETPTR | FAI_STRUCT)
-                final_rettype = retptr_tinfo
+        if len(actual) != len(proto.args):
+            return f"param count (IDA {len(actual)} vs expected {len(proto.args)})"
 
-        this_entry: tuple[str, ida_tinfo_t, int] | None = None
-        if not binding.is_static and binding.class_name != "":
-            this_tinfo = resolve_type_tinfo(
-                ArgType.for_this(binding.class_name)
-            )
+        return None
 
-            if this_tinfo is None:
-                print(
-                    "[!] SignatureApplier: Couldn't resolve implicit 'this' "
-                    f"argument ('{binding.class_name}*') for function at {hex(ea)}!"
-                )
-                return False
-
-            this_entry = ("this", this_tinfo, 0)
-
-        resolved_args: list[tuple[str, ida_tinfo_t, int]] = []
-        for arg in binding.parameters:
-            tinfo = resolve_type_tinfo(arg)
-
-            if tinfo is None:
-                print(
-                    "[!] SignatureApplier: Couldn't resolve parameter "
-                    f"'{arg.name or arg.type}' ('{arg.type}') for "
-                    f"function at {hex(ea)}!"
-                )
-                return False
-
-            resolved_args.append((arg.name, tinfo, 0))
-
-        itanium_abi = get_binary_info().profile.itanium_abi
-
-        ordered: list[tuple[str, ida_tinfo_t, int]] = []
-        if needs_retptr and itanium_abi and retptr_entry is not None:
-            ordered.append(retptr_entry)
-        if this_entry is not None:
-            ordered.append(this_entry)
-        if needs_retptr and not itanium_abi and retptr_entry is not None:
-            ordered.append(retptr_entry)
-        ordered.extend(resolved_args)
-
+    def _commit(self, ea: int, proto: _Proto) -> bool:
         function_data = ida_func_type_data_t()
-        function_data.flags |= self.derived_flags(binding)
-        if existing_info is not None:
-            # can't get these from broma, derive from IDA itself
-            function_data.flags |= existing_info.flags & (FTI_NORET | FTI_PURE)
-        function_data.set_cc(resolve_calling_convention(existing_cc, binding.is_variadic))
-        function_data.rettype = final_rettype
+        function_data.flags |= proto.flags
+        function_data.set_cc(proto.cc)
+        function_data.rettype = proto.rettype
 
-        for name, tinfo, flags in ordered:
+        for arg in proto.args:
             funcarg = ida_funcarg_t()
-            funcarg.type = tinfo
-            funcarg.name = name
-            if flags != 0:
-                funcarg.flags = flags
+            funcarg.type = arg.type
+            funcarg.name = arg.name
+            if arg.flags != 0:
+                funcarg.flags = arg.flags
             function_data.push_back(funcarg)
 
         func_tinfo = ida_tinfo_t()
         if not func_tinfo.create_func(function_data):
             print(
                 f"[!] SignatureApplier: create_func failed at {ea:#x} "
-                f"(cc {function_data.get_cc():#x}, flags {function_data.flags:#x}): "
-                f"{final_rettype} ({', '.join(f'{type}' for _, type, _ in ordered)})"
+                f"(cc {proto.cc:#x}, flags {proto.flags:#x}): "
+                f"{proto.rettype} ({', '.join(str(a.type) for a in proto.args)})"
             )
             return False
 
         return apply_tinfo(ea, func_tinfo, TINFO_DEFINITE)
-
-    def _is_nontrivial(self, tif) -> bool:
-        """Aggregates that always travel through memory, regardless of size."""
-        if tif is None or not tif.is_udt() or tif.is_forward_decl():
-            return False
-
-        names = {n for n in (tif.get_type_name(), tif.get_final_type_name()) if isinstance(n, str)}
-
-        # STL types are non-trivial
-        if any(n.startswith("std::") or n in self._known_nontrivials for n in names):
-            return True
-
-        udt = ida_udt_type_data_t()
-        if not tif.get_udt_details(udt):
-            return False
-
-        for member in udt:
-            if member.is_vftable():
-                return True
-
-            mt = member.type
-
-            while mt.is_array():
-                mt = mt.get_array_element()
-
-            if mt.is_udt() and self._is_nontrivial(mt):
-                return True
-
-        return False
-
-    # this is stupid but i don't wanna resolve the type twice so i'll pass it to it
-    def _needs_retptr(self, ret, resolved) -> bool:
-        if resolved is None or ret.is_ptr_or_ref or not resolved.is_udt():
-            return False
-
-        if ret.is_stl or self._is_nontrivial(resolved):
-            return True
-
-        return not can_return_in_registers(resolved)
 
 
 class SymbolIndex:
@@ -629,7 +719,15 @@ def read_function_signature(ea: int) -> tuple[RetType, list[ArgType], bool] | No
 
     return (
         RetType(str(ret)),
-        [ArgType(str(a.type), a.name) for a in info if not (a.flags & FAI_RETPTR)],
+        [
+            # FAI_STRUCT marks a by-pointer class parameter; read it back as the class
+            ArgType(
+                str(a.type.get_pointed_object())
+                if (a.flags & FAI_STRUCT) and a.type.is_ptr() else str(a.type),
+                a.name
+            )
+            for a in info if not (a.flags & FAI_RETPTR)
+        ],
         info.get_cc() in VARARG_CCS,
     )
 

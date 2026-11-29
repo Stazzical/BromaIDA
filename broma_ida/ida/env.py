@@ -26,6 +26,9 @@ from ida_segment import (
 )
 
 from broma_ida.constants import BROMA_PLATFORMS
+from broma_ida.models.abi import (
+    ClassAbi, ABI_WIN, ABI_IMAC, ABI_ANDROID32, ABI_ANDROID64, ABI_APPLE_ARM64
+)
 
 
 class UnsupportedBinaryError(RuntimeError):
@@ -62,18 +65,12 @@ class PlatformProfile:
     `broma_ida/headers/cxx-stl`.
     """
     itanium_abi: bool
+    class_abi: ClassAbi
+    """How classes are passed by value and returned on this platform."""
     instruction_alignment: int = 1
     """
     The rule of alignment to bytes to apply for this platform for functions.
     The default is 1 byte.
-    """
-    reg_return_sizes: frozenset[int] = frozenset(range(1, 17))
-    """
-    Struct sizes that can be returned in registers on this platform.
-    Used when `ida_typeinf.calc_retloc` can't answer.
-
-    The default is "any type from 1 to 16 bytes",
-    so set this explicitly for any new platform instead of inheriting it.
     """
 
 
@@ -81,13 +78,14 @@ class PlatformProfile:
 # - add to BROMA_PLATFORMS
 # - add a branch for it in _detect_platform
 # - add an entry to PLATFORM_PROFILES with the relevant info
+# - give it a class_abi (models/abi.py)
 PLATFORM_PROFILES: dict[BROMA_PLATFORMS, PlatformProfile] = {
-    "win":          PlatformProfile("Windows", (6, 12), "-target x86_64-pc-win32", "windows", itanium_abi=False, reg_return_sizes=frozenset({1, 2, 4, 8})),
-    "imac":         PlatformProfile("Intel MacOS", (12,), "-target x86_64-apple-darwin", "macho", itanium_abi=True),
-    "m1":           PlatformProfile("M1 MacOS", (12,), "-target arm64-apple-darwin", "macho", itanium_abi=True, instruction_alignment=4),
-    "ios":          PlatformProfile("iOS", (12,), "-target arm64-apple-darwin", "macho", itanium_abi=True, instruction_alignment=4),
-    "android32":    PlatformProfile("Android (32-bit)", (12,), "-target armv7-none-linux-androideabi", "android", itanium_abi=True, instruction_alignment=2, reg_return_sizes=frozenset(range(1, 5))),
-    "android64":    PlatformProfile("Android (64-bit)", (16,), "-target aarch64-none-linux-android", "android", itanium_abi=True, instruction_alignment=4)
+    "win":          PlatformProfile("Windows", (6, 12), "-target x86_64-pc-win32", "windows", itanium_abi=False, class_abi=ABI_WIN),
+    "imac":         PlatformProfile("Intel MacOS", (12,), "-target x86_64-apple-darwin", "macho", itanium_abi=True, class_abi=ABI_IMAC),
+    "m1":           PlatformProfile("M1 MacOS", (12,), "-target arm64-apple-darwin", "macho", itanium_abi=True, instruction_alignment=4, class_abi=ABI_APPLE_ARM64),
+    "ios":          PlatformProfile("iOS", (12,), "-target arm64-apple-darwin", "macho", itanium_abi=True, instruction_alignment=4, class_abi=ABI_APPLE_ARM64),
+    "android32":    PlatformProfile("Android (32-bit)", (12,), "-target armv7-none-linux-androideabi", "android", itanium_abi=True, instruction_alignment=2, class_abi=ABI_ANDROID32),
+    "android64":    PlatformProfile("Android (64-bit)", (16,), "-target aarch64-none-linux-android", "android", itanium_abi=True, instruction_alignment=4, class_abi=ABI_ANDROID64)
 }
 
 
