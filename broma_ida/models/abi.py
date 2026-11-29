@@ -68,8 +68,7 @@ class ClassAbi:
 
 ABI_WIN = ClassAbi(_param_win, _return_win)
 ABI_IMAC = ClassAbi(_param_by_value, _return_imac)
-# for m1 and ios
-# TODO: verify with disassemblies
+# m1 and ios: Apple's arm64 ABI. Class pass/return rules are identical to AAPCS64
 ABI_APPLE_ARM64 = ClassAbi(_param_arm64, _return_arm64)
 ABI_ANDROID32 = ClassAbi(_param_by_value, _return_android32)
 ABI_ANDROID64 = ClassAbi(_param_arm64, _return_arm64)
