@@ -300,7 +300,7 @@ class BromaImporter:
         for part in (
             header.read_bytes(),
             f"{parser_name}@{ENV_IDA_VERSION}".encode(),
-            parser_argv(self._binary.profile.clang_args).encode(),
+            parser_argv(parser_name, self._binary.profile.clang_args).encode(),
         ):
             h.update(len(part).to_bytes(8, "big"))
             h.update(part)
@@ -740,7 +740,8 @@ class BromaImporter:
         """
         if DataManager().get("set_default_parser_args"):
             if set_parser_argv(
-                parser_name, parser_argv(self._binary.profile.clang_args)
+                parser_name,
+                parser_argv(parser_name, self._binary.profile.clang_args)
             ) != 0:
                 print(f"[!] BromaImporter: Parser '{parser_name}' rejected the default arguments!")
 
