@@ -27,7 +27,7 @@ from ida_typeinf import (
     CM_CC_INVALID, CM_CC_UNKNOWN, CM_CC_VOIDARG,
     CM_CC_CDECL, CM_CC_ELLIPSIS, CM_CC_STDCALL,
     CM_CC_FASTCALL, CM_CC_THISCALL, CM_CC_SPECIAL,
-    CM_CC_SPECIALE
+    CM_CC_SPECIALE, CM_CC_SPECIALP
 )
 from ida_nalt import (
     get_tinfo
@@ -54,6 +54,7 @@ pX is Broma auto-generated name, aX is IDA auto-generated name
 
 VARARG_CCS = (CM_CC_ELLIPSIS, CM_CC_SPECIALE)
 """Variadic calling conventions in IDA."""
+SPECIAL_CCS = (CM_CC_SPECIAL, CM_CC_SPECIALE, CM_CC_SPECIALP)
 
 TO_VARARG = {
     CM_CC_UNKNOWN: CM_CC_ELLIPSIS, CM_CC_VOIDARG: CM_CC_ELLIPSIS,
@@ -126,6 +127,10 @@ def _params_match(
 
 
 def resolve_calling_convention(existing_cc: int, is_variadic: bool) -> int:
+    # usercall arglocs belong to the old arg list, can't be carried over
+    if existing_cc in SPECIAL_CCS:
+        existing_cc = CM_CC_UNKNOWN
+
     if not is_variadic:
         # keep IDA's cc, but never carry an ellipsis cc onto a non-variadic prototype
         return FROM_VARARG.get(existing_cc, existing_cc)

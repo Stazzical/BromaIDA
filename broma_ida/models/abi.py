@@ -62,7 +62,7 @@ class ClassAbi:
         return c.nontrivial or self.trivial_param_by_pointer(c)
 
     def returns_via_hidden_pointer(self, c: ClassShape) -> bool:
-        """True if `clsshape` comes back through a caller-supplied pointer."""
+        """True if `c` comes back through a caller-supplied pointer."""
         return c.nontrivial or self.trivial_return_hidden(c)
 
 
