@@ -538,7 +538,7 @@ class SignatureApplier:
             # ':' is start of f-string format specification
             # '#' appends '0x' to int
             # 'x' prints int in hex format
-            return f"variadic (IDA cc {function.get_cc():#x}, expected {proto.cc:#x})"
+            return f"callconv (IDA cc {function.get_cc():#x}, expected {proto.cc:#x})"
 
         have = function.flags & self.DERIVED_FTI
         want = proto.flags & self.DERIVED_FTI

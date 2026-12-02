@@ -832,11 +832,12 @@ class BromaImporter:
 
             ida_func = get_func(ida_ea)
 
-            if thunk_reason := is_thunk_function(ida_func):
-                print(f"[!] BromaImporter: Function {thunk_reason}! ({binding.short_info})")
+            if DataManager().get("debug_info"):
+                if thunk_reason := is_thunk_function(ida_func):
+                    print(f"[!] DEBUG BromaImporter: Function {thunk_reason}! ({binding.short_info})")
 
-            if is_library_function(ida_func):
-                print(f"[!] BromaImporter: Function is marked as a library function! ({binding.short_info})")
+                if is_library_function(ida_func):
+                    print(f"[!] DEBUG BromaImporter: Function is marked as a library function! ({binding.short_info})")
 
             if ida_func is None \
                     and not DataManager().get("ignore_unmarked_functions"):
