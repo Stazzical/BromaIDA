@@ -1324,12 +1324,14 @@ namespace cocos2d
 	class CCArray;
 	class CCNode;
 	class CCEvent;
+
 	typedef struct _ccArray {
 		unsigned int num, max;
 		// 2.2 additions
 		unsigned int unknown;
 		CCObject** arr;
 	} ccArray;
+
 	typedef struct _ccCArray {
 		unsigned int num, max;
 		// 2.2 additions
@@ -1340,14 +1342,28 @@ namespace cocos2d
 	/* typedefs */
 	typedef unsigned char CC_XML_CHAR;
 
-	typedef void (CCObject::*SEL_SCHEDULE)(float);
-	typedef void (CCObject::*SEL_CallFunc)();
-	typedef void (CCObject::*SEL_CallFuncN)(CCNode*);
-	typedef void (CCObject::*SEL_CallFuncND)(CCNode*, void*);
-	typedef void (CCObject::*SEL_CallFuncO)(CCObject*);
-	typedef void (CCObject::*SEL_MenuHandler)(CCObject*);
-	typedef void (CCObject::*SEL_EventHandler)(CCEvent*);
-	typedef int (CCObject::*SEL_Compare)(CCObject*);
+	#if defined(BROMAIDA_PLATFORM_WINDOWS)
+	// CCObject has single inheritance, so MSVC uses the 8-byte member-function-pointer representation
+	// however, IDA's type library still treats these types as the larger multiple-inheritance form
+	// so we declare these as plain function pointers on Windows to make IDA correctly see them as 8 bytes
+    typedef void (__cdecl *SEL_SCHEDULE)(float);
+    typedef void (__cdecl *SEL_CallFunc)();
+    typedef void (__cdecl *SEL_CallFuncN)(CCNode*);
+    typedef void (__cdecl *SEL_CallFuncND)(CCNode*, void*);
+    typedef void (__cdecl *SEL_CallFuncO)(CCObject*);
+    typedef void (__cdecl *SEL_MenuHandler)(CCObject*);
+    typedef void (__cdecl *SEL_EventHandler)(CCEvent*);
+    typedef int  (__cdecl *SEL_Compare)(CCObject*);
+	#else
+    typedef void (CCObject::*SEL_SCHEDULE)(float);
+    typedef void (CCObject::*SEL_CallFunc)();
+    typedef void (CCObject::*SEL_CallFuncN)(CCNode*);
+    typedef void (CCObject::*SEL_CallFuncND)(CCNode*, void*);
+    typedef void (CCObject::*SEL_CallFuncO)(CCObject*);
+    typedef void (CCObject::*SEL_MenuHandler)(CCObject*);
+    typedef void (CCObject::*SEL_EventHandler)(CCEvent*);
+    typedef int  (CCObject::*SEL_Compare)(CCObject*);
+	#endif
 
 	typedef long long (*CUSTOM_WND_PROC)(unsigned int message, unsigned long long wParam, long long lParam, int* pProcessed);
 
@@ -1376,6 +1392,7 @@ namespace cocos2d
 	class CCString;
 	class CCDictionary;
 	class CCSet;
+
 	class CCDataVisitor
 	{
 	public:
@@ -1479,6 +1496,7 @@ namespace cocos2d
 	private:
 		bool m_bValue;
 	};
+
 	class CCInteger : public CCObject
 	{
 	public:
@@ -1499,6 +1517,7 @@ namespace cocos2d
 	private:
 		int m_nValue;
 	};
+
 	class CCFloat : public CCObject
 	{
 	public:
@@ -1521,6 +1540,7 @@ namespace cocos2d
 	private:
 		float m_fValue;
 	};
+
 	class CCDouble : public CCObject
 	{
 	public:
@@ -1543,7 +1563,9 @@ namespace cocos2d
 	private:
 		double m_dValue;
 	};
+
 	#define kMaxStringLen (1024*100)
+
 	class CCString : public CCObject
 	{
 	public:
@@ -1586,7 +1608,9 @@ namespace cocos2d
 	public:
 		std::string m_sString;
 	};
+
 	typedef std::set<CCObject*>::iterator CCSetIterator;
+
 	class CCSet : public CCObject
 	{
 	public:

@@ -1,7 +1,7 @@
 from pybroma import Class
 
-from broma_ida.broma.class_graph import ClassGraph
-from broma_ida.broma.constants import BROMA_PLATFORMS
+from broma_ida.codegen.class_graph import ClassGraph
+from broma_ida.constants import BROMA_PLATFORMS
 from broma_ida.utils import CppUtils
 
 
@@ -28,6 +28,7 @@ class ClassBuilder:
             # https://docs.hex-rays.com/core/types/concepts/cpp-type-details
             # it's not needed for Itanium ABI binaries.
             # TODO: two-pass codegen to auto-generate secondary vtables in the type library
+            # NOTE: not needed with the new clang parser in IDA 9.2+?
             if self._target_platform == "win" and self._graph.is_secondary_override(
                 self._broma_class, sig
             ):
