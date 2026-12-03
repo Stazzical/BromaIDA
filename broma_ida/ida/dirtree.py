@@ -24,7 +24,7 @@ def local_types_tree() -> ida_dirtree_t:
 
 
 def _warn(message: str) -> None:
-    print(f"[!] BromaIDA dirtree: {message}")
+    print(f"[!] BromaIDA Dirtree: {message}")
 
 
 @dataclass(frozen=True)
@@ -115,7 +115,7 @@ def ensure_folder(folder: str, tree: ida_dirtree_t | None = None) -> bool:
 
         err = tree.mkdir(path)
         if err != 0:
-            _warn(f"couldn't create '{path}': {ida_dirtree_t.errstr(err)}")
+            _warn(f"Couldn't create '{path}': {ida_dirtree_t.errstr(err)}")
             return False
 
     return True
@@ -131,7 +131,7 @@ def move(src: str, folder: str, tree: ida_dirtree_t | None = None) -> bool:
 
     if folder == src or folder.startswith(f"{src}/"):
         # IDA reports success for this and then the whole subtree is unreachable
-        _warn(f"refusing to move '{src}' into itself")
+        _warn(f"Refusing to move '{src}' into itself")
         return False
 
     if not ensure_folder(folder, tree):
@@ -139,7 +139,7 @@ def move(src: str, folder: str, tree: ida_dirtree_t | None = None) -> bool:
 
     err = tree.rename(src, dst)
     if err != 0:
-        _warn(f"couldn't move '{src}' to '{folder}': {ida_dirtree_t.errstr(err)}")
+        _warn(f"Couldn't move '{src}' to '{folder}': {ida_dirtree_t.errstr(err)}")
         return False
 
     return True

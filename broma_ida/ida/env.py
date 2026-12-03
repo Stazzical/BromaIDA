@@ -9,6 +9,7 @@ from ida_bytes import get_dword, get_bytes
 from ida_diskio import idadir
 from ida_funcs import get_func, get_func_name
 from ida_ida import inf_get_filetype, f_PE, f_MACHO, f_ELF
+from ida_idp import ph_get_id, PLFM_ARM
 from ida_kernwin import take_database_snapshot
 from ida_loader import (
     get_path, PATH_TYPE_IDB,
@@ -81,8 +82,8 @@ class PlatformProfile:
 # - give it a class_abi (models/abi.py)
 PLATFORM_PROFILES: dict[BROMA_PLATFORMS, PlatformProfile] = {
     "win":          PlatformProfile("Windows", (6, 12), "-target x86_64-pc-win32", "windows", itanium_abi=False, class_abi=ABI_WIN),
-    "imac":         PlatformProfile("Intel MacOS", (12,), "-target x86_64-apple-darwin", "macho", itanium_abi=True, class_abi=ABI_IMAC),
-    "m1":           PlatformProfile("M1 MacOS", (12,), "-target arm64-apple-darwin", "macho", itanium_abi=True, instruction_alignment=4, class_abi=ABI_APPLE_ARM64),
+    "imac":         PlatformProfile("Intel macOS", (12,), "-target x86_64-apple-darwin", "macho", itanium_abi=True, class_abi=ABI_IMAC),
+    "m1":           PlatformProfile("M1 macOS", (12,), "-target arm64-apple-darwin", "macho", itanium_abi=True, instruction_alignment=4, class_abi=ABI_APPLE_ARM64),
     "ios":          PlatformProfile("iOS", (12,), "-target arm64-apple-darwin", "macho", itanium_abi=True, instruction_alignment=4, class_abi=ABI_APPLE_ARM64),
     "android32":    PlatformProfile("Android (32-bit)", (12,), "-target armv7-none-linux-androideabi", "android", itanium_abi=True, instruction_alignment=2, class_abi=ABI_ANDROID32),
     "android64":    PlatformProfile("Android (64-bit)", (16,), "-target aarch64-none-linux-android", "android", itanium_abi=True, instruction_alignment=4, class_abi=ABI_ANDROID64)
@@ -162,8 +163,12 @@ def _detect_platform() -> BROMA_PLATFORMS:
         elif cpu_type == _CPU_TYPE_X86_64:
             return "imac"
     elif file_type == f_ELF:
-        bitness = get_first_seg().bitness
+        if ph_get_id() != PLFM_ARM:
+            raise UnsupportedBinaryError(
+                "only ARM Android is supported"
+            )
 
+        bitness = get_first_seg().bitness
         if bitness == 0x1:
             return "android32"
         elif bitness == 0x2:

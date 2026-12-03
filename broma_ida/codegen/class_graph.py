@@ -55,7 +55,6 @@ class ClassGraph:
     _classes: dict[str, Class]
     _platform: BROMA_PLATFORMS
     _info: dict[str, "ClassGraph._ClassInfo"]
-    _namespace_prefixes: set[str]
 
     class_order: list[str]
 
@@ -78,13 +77,25 @@ class ClassGraph:
         self._platform = platform
 
         self._info = {}
-        self._namespace_prefixes = set()
         self.class_order = []
+        namespace_prefixes = set()
 
         for name, cls in classes.items():
             if "::" in name:
-                self._namespace_prefixes.add("::".join(name.split("::")[:-1]))
+                namespace_prefixes.add("::".join(name.split("::")[:-1]))
             self._info[name] = self._build_class_info(name, cls)
+
+        self._namespace_only = {
+            n for n in namespace_prefixes
+            if (cls := classes.get(n)) is not None
+            and cls.fields
+            and not cls.superclasses
+            and all(
+                (ff := f.getAsFunctionBindField()) is not None and ff.prototype.is_static
+                for f in cls.fields
+            )
+            and not any(n in c.superclasses for c in classes.values())
+        }
 
         # inherited_virtuals needs all _ClassInfo to already exist
         # (it recurses across classes), so it can't be folded into
@@ -248,6 +259,9 @@ class ClassGraph:
 
         return False
 
+    def is_namespace_only(self, name: str) -> bool:
+        return name in self._namespace_only
+
     def get_own_virtuals(self, name: str) -> list[FunctionSignature]:
         info = self._info.get(name)
         return info.own_virtuals if info else []
@@ -273,7 +287,7 @@ class ClassGraph:
                     if (
                         (by_value and not from_func)
                         or bare not in self._classes
-                        or bare in self._namespace_prefixes
+                        or self.is_namespace_only(bare)
                     ):
                         continue
 
@@ -309,7 +323,7 @@ class ClassGraph:
 
                 for bare, by_value, from_func in entries:
                     if (by_value and not from_func) or \
-                            bare in self._namespace_prefixes:
+                            self.is_namespace_only(bare):
                         continue
 
                     if bare in self._classes:
@@ -455,7 +469,7 @@ class ClassGraph:
 
             # bare namespace names and header-defined classes (cocos2d.hpp etc.) aren't Broma classes,
             # so there's nothing to order since they are emitted before the Broma ones
-            hard_deps = None if name in self._namespace_prefixes else self._get_hard_deps(name)
+            hard_deps = None if self.is_namespace_only(name) else self._get_hard_deps(name)
             if hard_deps is None:
                 visited.add(name)
                 return

@@ -456,9 +456,13 @@ class BromaImporter:
     def _type_folders(self) -> dict[str, str]:
         base = self._entry_path.resolve().parent
         folders = {}
+
         for name, cls in self.classes.items():
+            if self._graph.is_namespace_only(name):
+                continue
             key = source_key(cls.source, base=base, external_root="_external", strip_suffix=True)
             folders[name] = f"{dirtree.ROOT_FOLDER}/{key}"
+
         return folders
 
     def _pre_import_types(self) -> None:
@@ -498,7 +502,7 @@ class BromaImporter:
                 print(f"[+] BromaImporter: Moved {swept} non-Broma types to '{dirtree.OTHER_FOLDER}'.")
 
             # new types with a dirtree entry (adopted orphans are included here),
-            # minus the ones that were swept out into the "other" folder
+            # minus the ones that were swept out into the "_other" folder
             placed = len(dirtree.linked_type_names() - self._types_before) - swept
 
         self._types_before = None
@@ -604,7 +608,10 @@ class BromaImporter:
             if not DataManager().get("disable_input_hash_check"):
                 if self._state.get("types.digest") == types_digest:
                     if VerifyUtils.bromaida_types_present(self._graph.stl_type_definitions):
-                        print("[-] BromaImporter: Types digest matches the last import.")
+                        print(
+                            "[-] BromaImporter: Types digest matches the last import. "
+                            "Skipping types import."
+                        )
                         SimplePopup(
                             "Detected no changes since the last type import.\n"
                             "Type import will be skipped.\n\n"
@@ -614,8 +621,7 @@ class BromaImporter:
                         import_types = False
                         self.has_types = True
                         # IDBs from older versions might have types with no dirtree entry
-                        if dirtree.adopt_orphaned_types(til_type_names()):
-                            dirtree.place_types(self._type_folders())
+                        self._post_import_types()
                     else:
                         print(
                             "[!] BromaImporter: Types digest matches but BromaIDA's types "
@@ -739,11 +745,9 @@ class BromaImporter:
                 if other parts of the process failed.
         """
         if DataManager().get("set_default_parser_args"):
-            if set_parser_argv(
-                parser_name,
-                parser_argv(parser_name, self._binary.profile.clang_args)
-            ) != 0:
-                print(f"[!] BromaImporter: Parser '{parser_name}' rejected the default arguments!")
+            argv = parser_argv(parser_name, self._binary.profile.clang_args)
+            if set_parser_argv(parser_name, argv) != 0:
+                print(f"[!] BromaImporter: Parser '{parser_name}' rejected the default arguments! ({argv})")
 
         stl = stl_headers_dir(self._binary.profile.stl_dir, self._headers_path)
         if not stl.is_dir():
@@ -785,8 +789,9 @@ class BromaImporter:
             "Delete and Re-import", "Keep",
             icon="WARNING"
         ).show() == ASKBTN_BTN1:
-            deleted = delete_types(dirtree.root_types())
-            print(f"[-] BromaImporter: Deleted {deleted} BromaIDA types from local types.")
+            names = dirtree.root_types()
+            deleted = delete_types(names)
+            print(f"[-] BromaImporter: Deleted {deleted}/{len(names)} BromaIDA types from local types.")
             print(f"[-] BromaImporter: Attempting to import types again...")
             return self.import_types(types_file, parser_name, retried=True)
 
@@ -852,7 +857,7 @@ class BromaImporter:
                         if not add_func(ida_ea):
                             print(
                                 f"[!] BromaImporter: Failed to mark the address "
-                                f"at {ida_ea} as a function! ({binding.short_info})"
+                                f"at {hex(ida_ea)} as a function! ({binding.short_info})"
                             )
                             continue
 
@@ -975,6 +980,7 @@ class BromaImporter:
         # now do a pass on all linked bindings
         total_linked = len(self.linked_bindings)
         resolved_linked = 0
+        unmatched = ambiguous = 0
 
         if not self.has_types:
             if total_linked:
@@ -994,10 +1000,12 @@ class BromaImporter:
 
                 candidates = symbol_index.candidates(binding.qualified_name)
                 if not candidates:
+                    unmatched += 1
                     continue
 
                 matched = resolve_overload(binding, candidates)
                 if not matched:
+                    ambiguous += 1
                     print(
                         "[!] BromaImporter: Couldn't disambiguate an overload for "
                         f"'{binding.ida_rettype} {binding.qualified_name}"
@@ -1013,8 +1021,8 @@ class BromaImporter:
                     applier.ensure(ida_ea, binding, "linked symbol")
 
         print(
-            f"[+] BromaImporter: Resolved {resolved_linked}/{total_linked} "
-            "linked bindings by symbol."
+            f"[+] BromaImporter: Resolved {resolved_linked}/{total_linked} linked bindings by symbol "
+            f"({unmatched} had no matching symbol, {ambiguous} ambiguous)."
         )
         applier.print_summary()
 
