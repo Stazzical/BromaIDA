@@ -25,10 +25,10 @@ Smartly processes the Broma files from the [Geometry Dash Geode bindings](https:
 
 ## Requirements
 
-- IDA Pro v7.5+ (v9.2+ recommended)
+- IDA Pro 7.5+ (9.2+ recommended)
 - Python v3.10.0+ (v3.12+ highly recommended)
 - Required for importing types:
-  - IDAClang (IDA Pro v7.7+ required)
+  - IDAClang (IDA Pro 7.7+ required)
 
 ## Installation
 
@@ -57,7 +57,7 @@ pip install -r requirements.txt
 
 IDAClang is required for importing types. The option to import types is enabled by default, but may get disabled if you do not have IDAClang available.
 
-The process generates a single `platform_name-binary_name.hpp` file from all the received Broma classes (plus some pre-defined headers), relative to the binary you have opened and the platform it works upon. BromaIDA will then prompt to import the types for you. This is done before bindings are imported to allow the application of the class types to function signatures.
+The process generates a single `platform_name-architecture-binary_name.hpp` file from all the received Broma classes (plus some pre-defined headers), relative to the binary you have opened and the platform it works upon. BromaIDA will then prompt to import the types for you. This is done before bindings are imported to allow the application of the class types to function signatures.
 
 Type importation yields class members and virtual function tables for IDA to resolve in psuedocode decompilations. At times you may need to manually instruct types to variables by yourself as IDA may not automatically infer types.
 

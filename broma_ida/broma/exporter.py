@@ -1,9 +1,7 @@
 from os import path
 from re import (
-    sub,
-    search, findall,
-    match, fullmatch,
-    Match
+    sub, search, findall,
+    match, Match
 )
 from shutil import move
 from typing import cast, Generator, Any
@@ -15,7 +13,7 @@ from broma_ida.models.argtype import ArgType, RetType
 from broma_ida.models.binding import Binding
 from broma_ida.ida.env import to_rva
 from broma_ida.ida.parser import resolve_parser
-from broma_ida.ida.functions import read_function_signature
+from broma_ida.ida.functions import read_function_signature, AUTO_NAME_RE
 
 from broma_ida.data.data_manager import DataManager
 
@@ -246,7 +244,7 @@ class BromaExporter:
 
             # pX is Broma auto-generated name, aX is IDA auto-generated name
             names_differ = any((
-                fullmatch(r"(p|a)([0-9]+)", p.name) is None and
+                AUTO_NAME_RE.fullmatch(p.name) is None and
                 p.name != broma_args[i].name
                 for i, p in enumerate(binding.parameters)
                 if i > 0 or binding.is_static

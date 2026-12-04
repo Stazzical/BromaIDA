@@ -2,6 +2,7 @@ from pathlib import Path
 from platformdirs import PlatformDirs
 import traceback
 
+from ida_auto import auto_is_ok
 from ida_idaapi import (
     plugin_t as ida_plugin_t,
     PLUGIN_PROC as IDA_PLUGIN_PROC,
@@ -14,8 +15,8 @@ from ida_kernwin import (
     ASKBTN_BTN1, ASKBTN_BTN2, ASKBTN_BTN3,
     ASKBTN_CANCEL
 )
+from ida_nalt import get_imagebase
 from idautils import Names
-from ida_auto import auto_is_ok
 
 from broma_ida.metadata import (
     __version__,
@@ -24,7 +25,7 @@ from broma_ida.metadata import (
 from broma_ida.utils import path_exists
 from broma_ida.ida.env import (
     stop, get_binary_info, take_snapshot,
-    UnsupportedBinaryError
+    UnsupportedBinaryError, ENV_IDA_VERSION
 )
 from broma_ida.broma.importer import BromaImporter
 from broma_ida.broma.exporter import BromaExporter
@@ -64,6 +65,17 @@ def check_auto_analysis() -> bool:
         return False
 
     return True
+
+
+def describe_binary(binfo) -> str:
+    p = binfo.profile
+    return "\n".join([
+        f"Binary: {binfo.filename}",
+        f"Target: {p.printable}, {binfo.arch}",
+        f"ABI: {'Itanium' if p.itanium_abi else 'MSVC'}  |  Image base: {hex(get_imagebase())}",
+        f"Imports into this IDB: {IDBState().get('import.count', 0)}",
+        f"IDA {ENV_IDA_VERSION / 100:.1f}  |  PyBroma v{pybroma_version}",
+    ])
 
 
 def _take_snapshot_ui(binfo, entry_name: str) -> bool:
@@ -232,7 +244,7 @@ def bida_main():
     )
 
     form_code = MainForm(
-        bingo.profile.printable,
+        describe_binary(bingo),
         on_import,
         on_export
     ).show()

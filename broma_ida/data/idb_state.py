@@ -2,6 +2,7 @@ import json
 from typing import Any
 from ida_netnode import netnode
 
+
 class IDBState:
     """State data tied to the IDB using a netnode."""
 

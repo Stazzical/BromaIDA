@@ -147,7 +147,7 @@ _GROUPS: tuple[SettingsGroup, ...] = (
                 "Imports types with IDA's new LibTooling-based clang parser "
                 "instead of IDAClang.\nParse errors are reported instead of "
                 "crashing IDA,\nwhich helps with debugging bad headers.\n\n"
-                "IDAClang is removed in IDA v9.5, where this parser is always used.",
+                "IDAClang is removed in IDA 9.5, where this parser is always used.",
                 available=new_clang_is_optional(),
             ),
         ),

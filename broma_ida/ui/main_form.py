@@ -9,7 +9,7 @@ from broma_ida.ui.settings_form import SettingsForm
 
 
 class MainForm(DynamicForm):
-    """Main form."""
+    """Main plugin form."""
 
     version: str
     on_import_button: Callable[[Self, int], None]
@@ -17,7 +17,7 @@ class MainForm(DynamicForm):
 
     def __init__(
         self,
-        platform: str,
+        binary_info: str,
         on_import_button: Callable[[Self, int], None],
         on_export_button: Callable[[Self, int], None]
     ):
@@ -41,9 +41,7 @@ Select Mode:
             "cMainLabel": Form.StringLabel(
                 f"{PLUGIN_NAME} v{__version__}.\n{PLUGIN_DESCRIPTION}"
             ),
-            "cPlatformLabel": Form.StringLabel(
-                f"Current Platform: {platform}"
-            ),
+            "cPlatformLabel": Form.StringLabel(binary_info),
             "iImportButton": Form.ButtonInput(self.onImportButton),
             "iExportButton": Form.ButtonInput(self.onExportButton),
             "iSettingsButton": Form.ButtonInput(
