@@ -16,9 +16,22 @@ struct XINPUT_STATE
     XINPUT_GAMEPAD Gamepad;
 };
 
+// Windows SDK types
+// we don't have stdint.h right now for more authentic type names
+#if BROMAIDA_IS_64BIT
+using UINT_PTR = unsigned long long;
+using LONG_PTR = long long;
+#else
+using UINT_PTR = unsigned int;
+using LONG_PTR = long;
+#endif // BROMAIDA_IS_64BIT
+
+using BOOL    = int;
+using WPARAM  = UINT_PTR;
+using LPARAM  = LONG_PTR;
+using LRESULT = LONG_PTR;
+
 using UINT = unsigned int;
-using WPARAM = unsigned long long;
-using LPARAM = long long;
 using LPCWSTR = const wchar_t*;
 
 using HWND = void*;

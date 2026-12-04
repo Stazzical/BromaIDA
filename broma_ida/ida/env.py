@@ -8,8 +8,11 @@ from typing import NoReturn
 from ida_bytes import get_dword, get_bytes
 from ida_diskio import idadir
 from ida_funcs import get_func, get_func_name
-from ida_ida import inf_get_filetype, f_PE, f_MACHO, f_ELF
-from ida_idp import ph_get_id, PLFM_ARM
+from ida_ida import (
+    inf_get_filetype, inf_get_app_bitness,
+    f_PE, f_MACHO, f_ELF
+)
+from ida_idp import ph_get_id, PLFM_386, PLFM_ARM
 from ida_kernwin import take_database_snapshot
 from ida_loader import (
     get_path, PATH_TYPE_IDB,
@@ -21,14 +24,15 @@ from ida_nalt import (
 )
 from ida_pro import IDA_SDK_VERSION
 from ida_segment import (
-    get_first_seg, get_segm_by_name,
+    get_segm_by_name,
     getseg, get_segm_name,
     SEG_CODE, SEGPERM_EXEC
 )
 
 from broma_ida.constants import BROMA_PLATFORMS
 from broma_ida.models.abi import (
-    ClassAbi, ABI_WIN, ABI_IMAC, ABI_ANDROID32, ABI_ANDROID64, ABI_APPLE_ARM64
+    ClassAbi, ABI_WIN, ABI_IMAC,
+    ABI_ANDROID32, ABI_ANDROID64, ABI_APPLE_ARM64
 )
 
 
@@ -80,8 +84,9 @@ class PlatformProfile:
 # - add a branch for it in _detect_platform
 # - add an entry to PLATFORM_PROFILES with the relevant info
 # - give it a class_abi (models/abi.py)
+# - add an Arch constant and a row in _ARCH_BY_CPU
 PLATFORM_PROFILES: dict[BROMA_PLATFORMS, PlatformProfile] = {
-    "win":          PlatformProfile("Windows", (6, 12), "-target x86_64-pc-win32", "windows", itanium_abi=False, class_abi=ABI_WIN),
+    "win":          PlatformProfile("Windows (64-bit)", (6, 12), "-target x86_64-pc-win32", "windows", itanium_abi=False, class_abi=ABI_WIN),
     "imac":         PlatformProfile("Intel macOS", (12,), "-target x86_64-apple-darwin", "macho", itanium_abi=True, class_abi=ABI_IMAC),
     "m1":           PlatformProfile("M1 macOS", (12,), "-target arm64-apple-darwin", "macho", itanium_abi=True, instruction_alignment=4, class_abi=ABI_APPLE_ARM64),
     "ios":          PlatformProfile("iOS", (12,), "-target arm64-apple-darwin", "macho", itanium_abi=True, instruction_alignment=4, class_abi=ABI_APPLE_ARM64),
@@ -90,9 +95,47 @@ PLATFORM_PROFILES: dict[BROMA_PLATFORMS, PlatformProfile] = {
 }
 
 
+# TODO: thunk sizes and class_abi are NOT measured on a real 32-bit binary
+WIN32_PROFILE = PlatformProfile(
+    "Windows (32-bit)", (5, 6), "-target i386-pc-win32", "windows", itanium_abi=False, class_abi=ABI_WIN
+)
+
+
 def stop(reason: str | None = None) -> NoReturn:
     """Kills the plugin process."""
     raise SystemExit if reason is None else Exception(reason)
+
+
+@dataclass(frozen=True, slots=True)
+class Arch:
+    key: str
+    printable: str
+    bits: int
+
+    def __str__(self) -> str:
+        return self.printable
+
+
+ARCH_X86    = Arch("x86",    "x86",    32)
+ARCH_X86_64 = Arch("x86_64", "x86-64", 64)
+ARCH_ARMV7  = Arch("armv7",  "ARMv7",  32)
+ARCH_ARM64  = Arch("arm64",  "ARM64",  64)
+
+
+_ARCH_BY_CPU: dict[tuple[int, int], Arch] = {
+    (PLFM_386, 32): ARCH_X86,
+    (PLFM_386, 64): ARCH_X86_64,
+    (PLFM_ARM, 32): ARCH_ARMV7,
+    (PLFM_ARM, 64): ARCH_ARM64,
+}
+
+
+def _detect_arch() -> Arch:
+    cpu, bits = ph_get_id(), inf_get_app_bitness()
+    try:
+        return _ARCH_BY_CPU[(cpu, bits)]
+    except KeyError:
+        raise UnsupportedBinaryError(f"unsupported binary processor architecture (id {cpu}, {bits}-bit)") from None
 
 
 def _macho_min_os_platform() -> int:
@@ -135,18 +178,23 @@ def _macho_min_os_platform() -> int:
 
     return -1
 
-@cache
-def _detect_platform() -> BROMA_PLATFORMS:
+
+def _detect_platform(arch: Arch) -> BROMA_PLATFORMS:
     """
     Gets the currently open binary's target platform.
-    Raises a `UnsupportedBinaryError` if detection fails.
 
     Returns:
         BROMA_PLATFORMS
+
+    Raises:
+        UnsupportedBinaryError
     """
     file_type = inf_get_filetype()
 
     if file_type == f_PE:
+        if arch not in (ARCH_X86, ARCH_X86_64):
+            raise UnsupportedBinaryError(f"unsupported Windows architecture '{arch}'")
+
         return "win"
     elif file_type == f_MACHO:
         cpu_type = get_dword(
@@ -163,16 +211,10 @@ def _detect_platform() -> BROMA_PLATFORMS:
         elif cpu_type == _CPU_TYPE_X86_64:
             return "imac"
     elif file_type == f_ELF:
-        if ph_get_id() != PLFM_ARM:
-            raise UnsupportedBinaryError(
-                "only ARM Android is supported"
-            )
+        if arch not in (ARCH_ARMV7, ARCH_ARM64):
+            raise UnsupportedBinaryError(f"unsupported Android architecture '{arch}'")
 
-        bitness = get_first_seg().bitness
-        if bitness == 0x1:
-            return "android32"
-        elif bitness == 0x2:
-            return "android64"
+        return "android32" if arch == ARCH_ARMV7 else "android64"
 
     raise UnsupportedBinaryError(
         "no supported target platform was found for the currently open binary"
@@ -256,20 +298,26 @@ class BinaryInfo:
 
     platform: BROMA_PLATFORMS
     filename: str
+    arch: Arch
 
     @property
     def stem(self) -> str:
+        """Stem of the binary file name."""
         return Path(self.filename).stem
 
     @property
     def profile(self) -> PlatformProfile:
+        """Platform profile of the binary."""
+        if self.platform == "win" and self.arch == ARCH_X86:
+            return WIN32_PROFILE
         return PLATFORM_PROFILES[self.platform]
 
 
 # the idb_path parameter is to key the cache
 @cache
 def _binary_info_for(idb_path: str) -> BinaryInfo:
-    return BinaryInfo(_detect_platform(), get_root_filename())
+    arch = _detect_arch()
+    return BinaryInfo(_detect_platform(arch), get_root_filename(), arch)
 
 
 def get_binary_info() -> BinaryInfo:

@@ -83,11 +83,11 @@ private: varType varName;                                             \
 public: virtual varType get##funName(void) const { return varName; }  \
 public:                                                               \
 	virtual void set##funName(varType var) {                          \
-	    if (varName != var) {                                         \
-	        CC_SAFE_RETAIN(var);                                      \
-	        CC_SAFE_RELEASE(varName);                                 \
-	        varName = var;                                            \
-	    }                                                             \
+		if (varName != var) {                                         \
+			CC_SAFE_RETAIN(var);                                      \
+			CC_SAFE_RELEASE(varName);                                 \
+			varName = var;                                            \
+		}                                                             \
 	}
 
 #define CC_SYNTHESIZE_NV(varType, varName, funName)          \
@@ -110,76 +110,76 @@ public: varType get##funName(void) { return varName; }
 
 #define CREATE_FUNC(__TYPE__)            \
 	static __TYPE__* create() {          \
-	    __TYPE__* pRet = new __TYPE__(); \
-	    if (pRet && pRet->init()) {      \
-	        pRet->autorelease();         \
-	        return pRet;                 \
-	    }                                \
-	    else {                           \
-	        delete pRet;                 \
-	        pRet = NULL;                 \
-	        return NULL;                 \
-	    }                                \
+		__TYPE__* pRet = new __TYPE__(); \
+		if (pRet && pRet->init()) {      \
+			pRet->autorelease();         \
+			return pRet;                 \
+		}                                \
+		else {                           \
+			delete pRet;                 \
+			pRet = NULL;                 \
+			return NULL;                 \
+		}                                \
 	}
 
 #define NODE_FUNC(__TYPE__)                           \
 	CC_DEPRECATED_ATTRIBUTE static __TYPE__* node() { \
-	    __TYPE__* pRet = new __TYPE__();              \
-	    if (pRet && pRet->init()) {                   \
-	        pRet->autorelease();                      \
-	        return pRet;                              \
-	    }                                             \
-	    else {                                        \
-	        delete pRet;                              \
-	        pRet = NULL;                              \
-	        return NULL;                              \
-	    }                                             \
+		__TYPE__* pRet = new __TYPE__();              \
+		if (pRet && pRet->init()) {                   \
+			pRet->autorelease();                      \
+			return pRet;                              \
+		}                                             \
+		else {                                        \
+			delete pRet;                              \
+			pRet = NULL;                              \
+			return NULL;                              \
+		}                                             \
 	}
 
 #define CC_SAFE_DELETE(p) \
 	do {                  \
-	    if (p) {          \
-	        delete (p);   \
-	        (p) = 0;      \
-	    }                 \
+		if (p) {          \
+			delete (p);   \
+			(p) = 0;      \
+		}                 \
 	} while (0)
 
 #define CC_SAFE_DELETE_ARRAY(p) \
 	do {                        \
-	    if (p) {                \
-	        delete[] (p);       \
-	        (p) = 0;            \
-	    }                       \
+		if (p) {                \
+			delete[] (p);       \
+			(p) = 0;            \
+		}                       \
 	} while (0)
 
 #define CC_SAFE_FREE(p) \
 	do {                \
-	    if (p) {        \
-	        free(p);    \
-	        (p) = 0;    \
-	    }               \
+		if (p) {        \
+			free(p);    \
+			(p) = 0;    \
+		}               \
 	} while (0)
 
 #define CC_SAFE_RELEASE(p)  \
 	do {                    \
-	    if (p) {            \
-	        (p)->release(); \
-	    }                   \
+		if (p) {            \
+			(p)->release(); \
+		}                   \
 	} while (0)
 
 #define CC_SAFE_RELEASE_NULL(p) \
 	do {                        \
-	    if (p) {                \
-	        (p)->release();     \
-	        (p) = 0;            \
-	    }                       \
+		if (p) {                \
+			(p)->release();     \
+			(p) = 0;            \
+		}                       \
 	} while (0)
 
 #define CC_SAFE_RETAIN(p)  \
 	do {                   \
-	    if (p) {           \
-	        (p)->retain(); \
-	    }                  \
+		if (p) {           \
+			(p)->retain(); \
+		}                  \
 	} while (0)
 
 #define CC_UNUSED_PARAM(unusedparam) (void)unusedparam
@@ -187,11 +187,11 @@ public: varType get##funName(void) { return varName; }
 
 #if defined(__GNUC__) && (__GNUC__ >= 4)
 	#define CC_FORMAT_PRINTF(formatPos, argPos) \
-	    __attribute__((__format__(printf, formatPos, argPos)))
+		__attribute__((__format__(printf, formatPos, argPos)))
 #elif defined(__has_attribute) && !defined(_MSC_VER)
 	#if __has_attribute(format)
-	    #define CC_FORMAT_PRINTF(formatPos, argPos) \
-	        __attribute__((__format__(printf, formatPos, argPos)))
+		#define CC_FORMAT_PRINTF(formatPos, argPos) \
+			__attribute__((__format__(printf, formatPos, argPos)))
 	#endif
 #else
 	#define CC_FORMAT_PRINTF(formatPos, argPos)
@@ -1346,26 +1346,24 @@ namespace cocos2d
 	// CCObject has single inheritance, so MSVC uses the 8-byte member-function-pointer representation
 	// however, IDA's type library still treats these types as the larger multiple-inheritance form
 	// so we declare these as plain function pointers on Windows to make IDA correctly see them as 8 bytes
-    typedef void (__cdecl *SEL_SCHEDULE)(float);
-    typedef void (__cdecl *SEL_CallFunc)();
-    typedef void (__cdecl *SEL_CallFuncN)(CCNode*);
-    typedef void (__cdecl *SEL_CallFuncND)(CCNode*, void*);
-    typedef void (__cdecl *SEL_CallFuncO)(CCObject*);
-    typedef void (__cdecl *SEL_MenuHandler)(CCObject*);
-    typedef void (__cdecl *SEL_EventHandler)(CCEvent*);
-    typedef int  (__cdecl *SEL_Compare)(CCObject*);
+	typedef void (BROMAIDA_CDECL *SEL_SCHEDULE)(float);
+	typedef void (BROMAIDA_CDECL *SEL_CallFunc)();
+	typedef void (BROMAIDA_CDECL *SEL_CallFuncN)(CCNode*);
+	typedef void (BROMAIDA_CDECL *SEL_CallFuncND)(CCNode*, void*);
+	typedef void (BROMAIDA_CDECL *SEL_CallFuncO)(CCObject*);
+	typedef void (BROMAIDA_CDECL *SEL_MenuHandler)(CCObject*);
+	typedef void (BROMAIDA_CDECL *SEL_EventHandler)(CCEvent*);
+	typedef int  (BROMAIDA_CDECL *SEL_Compare)(CCObject*);
 	#else
-    typedef void (CCObject::*SEL_SCHEDULE)(float);
-    typedef void (CCObject::*SEL_CallFunc)();
-    typedef void (CCObject::*SEL_CallFuncN)(CCNode*);
-    typedef void (CCObject::*SEL_CallFuncND)(CCNode*, void*);
-    typedef void (CCObject::*SEL_CallFuncO)(CCObject*);
-    typedef void (CCObject::*SEL_MenuHandler)(CCObject*);
-    typedef void (CCObject::*SEL_EventHandler)(CCEvent*);
-    typedef int  (CCObject::*SEL_Compare)(CCObject*);
+	typedef void (CCObject::*SEL_SCHEDULE)(float);
+	typedef void (CCObject::*SEL_CallFunc)();
+	typedef void (CCObject::*SEL_CallFuncN)(CCNode*);
+	typedef void (CCObject::*SEL_CallFuncND)(CCNode*, void*);
+	typedef void (CCObject::*SEL_CallFuncO)(CCObject*);
+	typedef void (CCObject::*SEL_MenuHandler)(CCObject*);
+	typedef void (CCObject::*SEL_EventHandler)(CCEvent*);
+	typedef int  (CCObject::*SEL_Compare)(CCObject*);
 	#endif
-
-	typedef long long (*CUSTOM_WND_PROC)(unsigned int message, unsigned long long wParam, long long lParam, int* pProcessed);
 
 	typedef void (*GLInfoFunction)(GLuint program, GLenum pname, GLint* params);
 	typedef void (*GLLogFunction) (GLuint program, GLsizei bufsize, GLsizei* length, GLchar* infolog);
@@ -2309,7 +2307,7 @@ namespace cocos2d
 		CCPoint m_point;
 		CCPoint m_prevPoint;
 		// @note RobTop Addition
-    	CC_SYNTHESIZE_NV(double, m_timestamp, Timestamp);
+		CC_SYNTHESIZE_NV(double, m_timestamp, Timestamp);
 	};
 
 	class CCEvent : public CCObject
@@ -4772,7 +4770,7 @@ namespace cocos2d
 
 	#ifndef BROMAIDA_IS_PLATFORM_IOS
 		std::string m_resourceRootPath;
-    	std::string m_startupScriptFilename;
+		std::string m_startupScriptFilename;
 	#endif
 	};
 	#elif defined(BROMAIDA_IS_PLATFORM_ANDROID)
@@ -5103,20 +5101,6 @@ namespace cocos2d
 		virtual long getClassTypeInfo() = 0;
 	};
 
-	static inline unsigned int getHashCodeByString(const char *key)
-	{
-		unsigned int len = strlen(key);
-		const char *end=key+len;
-		unsigned int hash;
-
-		for (hash = 0; key < end; key++)
-		{
-			hash *= 16777619;
-			hash ^= (unsigned int)(unsigned char)std::toupper(*key);
-		}
-		return (hash);
-	}
-
 	class CCEGLViewProtocol
 	{
 	public:
@@ -5162,7 +5146,7 @@ namespace cocos2d
 		void updateDesignResolutionSize();
 
 		// @note RobTop Addition
-    	double getPlatformTimestamp();
+		double getPlatformTimestamp();
 
 	private:
 		void getSetOfTouchesEndOrCancel(CCSet& set, int num, int ids[], float xs[], float ys[], double timestamp);
@@ -5188,6 +5172,8 @@ namespace cocos2d
 	};
 
 	#ifdef BROMAIDA_IS_PLATFORM_WINDOWS
+	typedef LRESULT (*CUSTOM_WND_PROC)(UINT message, WPARAM wParam, LPARAM lParam, BOOL* pProcessed);
+
 	// @note RobTop Addition: added CCObject inheritance
 	class CCEGLView : public CCEGLViewProtocol, public CCObject
 	{
@@ -5244,28 +5230,28 @@ namespace cocos2d
 		// @note RobTop Addition
 		void showCursor(bool state);
 
-		typedef void (*LPFN_ACCELEROMETER_KEYHOOK)( UINT message,WPARAM wParam, LPARAM lParam );
-		void setAccelerometerKeyHook( LPFN_ACCELEROMETER_KEYHOOK lpfnAccelerometerKeyHook );
+		typedef void (*LPFN_ACCELEROMETER_KEYHOOK)(UINT message, WPARAM wParam, LPARAM lParam);
+		void setAccelerometerKeyHook(LPFN_ACCELEROMETER_KEYHOOK lpfnAccelerometerKeyHook);
 
-		virtual void setViewPortInPoints(float x , float y , float w , float h);
-		virtual void setScissorInPoints(float x , float y , float w , float h);
+		virtual void setViewPortInPoints(float x, float y, float w, float h);
+		virtual void setScissorInPoints(float x, float y, float w, float h);
 
 		static CCEGLView* sharedOpenGLView();
 
-    	// @note RobTop Addition
+		// @note RobTop Addition
 		static CCEGLView* create(const std::string&);
 
 		static cocos2d::CCEGLView* createWithFullScreen(std::string const&, bool);
 		static cocos2d::CCEGLView* createWithFullScreen(std::string const&, bool, GLFWvidmode const&, GLFWmonitor*);
 		static cocos2d::CCEGLView* createWithRect(std::string const&, cocos2d::CCRect, float);
 
-    	// @note RobTop Addition
-    	void toggleFullScreen(bool fullscreen, bool borderless, bool fix);
+		// @note RobTop Addition
+		void toggleFullScreen(bool fullscreen, bool borderless, bool fix);
 
-    	// @note RobTop Addition
+		// @note RobTop Addition
 		GLFWwindow* getWindow(void) const;
 
-    	// @note RobTop Addition
+		// @note RobTop Addition
 		CCSize getDisplaySize();
 
 		void capture();
@@ -6896,75 +6882,6 @@ namespace cocos2d
 				return NULL;
 			}
 
-			inline void setRequestType(HttpRequestType type)
-			{
-				_requestType = type;
-			}
-			inline HttpRequestType getRequestType()
-			{
-				return _requestType;
-			}
-
-			inline void setUrl(const char* url)
-			{
-				_url = url;
-			}
-			inline const char* getUrl()
-			{
-				return _url.c_str();
-			}
-
-			inline void setRequestData(const char* buffer, unsigned int len)
-			{
-				auto vec = std::vector<char>(_requestData);
-				vec.assign(buffer, buffer + len);
-				_requestData = std::vector<char>(vec);
-			}
-			inline char* getRequestData()
-			{
-				return &(_requestData.front());
-			}
-			inline int getRequestDataSize()
-			{
-				return std::vector<char>(_requestData).size();
-			}
-
-			inline void setTag(const char* tag)
-			{
-				_tag = tag;
-			}
-			inline const char* getTag()
-			{
-				return _tag.c_str();
-			};
-
-			inline void setUserData(void* pUserData)
-			{
-				_pUserData = pUserData;
-			}
-			inline void* getUserData()
-			{
-				return _pUserData;
-			}
-
-			CC_DEPRECATED_ATTRIBUTE inline void setResponseCallback(CCObject* pTarget, SEL_CallFuncND pSelector)
-			{
-				setResponseCallback(pTarget, (SEL_HttpResponse) pSelector);
-			}
-
-			inline void setResponseCallback(CCObject* pTarget, SEL_HttpResponse pSelector)
-			{
-				_pTarget = pTarget;
-				_pSelector = pSelector;
-
-				if (_pTarget)
-					_pTarget->retain();
-			}
-			inline CCObject* getTarget()
-			{
-				return _pTarget;
-			}
-
 			class _prxy
 			{
 			public:
@@ -6977,70 +6894,15 @@ namespace cocos2d
 				SEL_HttpResponse _cb;
 			};
 
-			inline _prxy getSelector()
-			{
-				return _prxy(_pSelector);
-			}
-
-			inline void setHeaders(std::vector<std::string> pHeaders)
-			{
-				_headers = pHeaders;
-			}
-
-			inline std::vector<std::string> getHeaders()
-			{
-				return _headers;
-			}
-
-			inline int getType() {
-				return _type;
-			}
-
-			inline void setType(int type) {
-				_type = type;
-			}
-
-			inline bool getShouldCancel() {
-				return _shouldCancel;
-			}
-
-			inline void setShouldCancel(bool shouldCancel) {
-				_shouldCancel = shouldCancel;
-			}
-
-			inline int getDownloadProgress() {
-				return _downloadProgress;
-			}
-
-			inline void setDownloadProgress(int downloadProgress) {
-				_downloadProgress = downloadProgress;
-			}
-
-			inline int getReadTimeout() {
-				return _readTimeout;
-			}
-
-			inline void setReadTimeout(int readTimeout) {
-				_readTimeout = readTimeout;
-			}
-
-			inline int getConnectTimeout() {
-				return _connectTimeout;
-			}
-
-			inline void setConnectTimeout(int connectTimeout) {
-				_connectTimeout = connectTimeout;
-			}
-
 		public:
 			HttpRequestType             _requestType;    /// kHttpRequestGet, kHttpRequestPost or other enums
 			std::string                 _url;            /// target url that this request is sent to
 			std::vector<char>           _requestData;    /// used for POST
 			std::string                 _tag;            /// user defined tag, to identify different requests in response callback
-			CCObject*          _pTarget;        /// callback target of pSelector function
+			CCObject*                   _pTarget;        /// callback target of pSelector function
 			SEL_HttpResponse            _pSelector;      /// callback function, e.g. MyLayer::onHttpResponse(CCHttpClient *sender, CCHttpResponse * response)
 			void*                       _pUserData;      /// You can add your customed data here
-			std::vector<std::string>    _headers;		      /// custom http headers
+			std::vector<std::string>    _headers;        /// custom http headers
 
 			// @note RobTop Addition
 			int _type;
@@ -7079,77 +6941,17 @@ namespace cocos2d
 				return NULL;
 			}
 
-			// getters, will be called by users
-
-			inline CCHttpRequest* getHttpRequest()
-			{
-				return _pHttpRequest;
-			}
-
-			inline bool isSucceed()
-			{
-				return _succeed;
-			}
-
-			inline std::vector<char>* getResponseData()
-			{
-				return &_responseData;
-			}
-
-			inline std::vector<char>* getResponseHeader()
-			{
-				return &_responseHeader;
-			}
-
-			inline int getResponseCode()
-			{
-				return _responseCode;
-			}
-
-			inline const char* getErrorBuffer()
-			{
-				return _errorBuffer.c_str();
-			}
-
-			// setters, will be called by CCHttpClient
-			// users should avoid invoking these methods
-
-			inline void setSucceed(bool value)
-			{
-				_succeed = value;
-			}
-
-			inline void setResponseData(std::vector<char>* data)
-			{
-				_responseData = *data;
-			}
-
-			inline void setResponseHeader(std::vector<char>* data)
-			{
-				_responseHeader = *data;
-			}
-
-			inline void setResponseCode(int value)
-			{
-				_responseCode = value;
-			}
-
-			inline void setErrorBuffer(const char* value)
-			{
-				_errorBuffer = std::string(value);
-			};
-
 		protected:
 			bool initWithRequest(CCHttpRequest* request);
 
 		public:
 			// properties
-			CCHttpRequest*        _pHttpRequest;  /// the corresponding HttpRequest pointer who leads to this response
-			bool                _succeed;       /// to indecate if the http reqeust is successful simply
-			std::vector<char>   _responseData;  /// the returned raw data. You can also dump it as a string
-			std::vector<char>   _responseHeader;  /// the returned raw header data. You can also dump it as a string
-			int                 _responseCode;    /// the status code returned from libcurl, e.g. 200, 404
-			std::string         _errorBuffer;   /// if _responseCode != 200, please read _errorBuffer to find the reason
+			CCHttpRequest*      _pHttpRequest;      /// the corresponding HttpRequest pointer who leads to this response
+			bool                _succeed;           /// to indecate if the http reqeust is successful simply
+			std::vector<char>   _responseData;      /// the returned raw data. You can also dump it as a string
+			std::vector<char>   _responseHeader;    /// the returned raw header data. You can also dump it as a string
+			int                 _responseCode;      /// the status code returned from libcurl, e.g. 200, 404
+			std::string         _errorBuffer;       /// if _responseCode != 200, please read _errorBuffer to find the reason
 		};
 
 		class CCHttpClient : public CCObject
@@ -7162,12 +6964,6 @@ namespace cocos2d
 			virtual ~CCHttpClient();
 
 			void send(CCHttpRequest* request);
-
-			inline void setTimeoutForConnect(int value) {_timeoutForConnect = value;};
-			inline int getTimeoutForConnect() {return _timeoutForConnect;}
-
-			inline void setTimeoutForRead(int value) {_timeoutForRead = value;};
-			inline int getTimeoutForRead() {return _timeoutForRead;};
 
 		private:
 			CCHttpClient();

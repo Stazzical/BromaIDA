@@ -13,7 +13,7 @@
 
 // TODO: add the other structs, instead of just keeping them as a typedef
 
-#define F_API __stdcall
+#define F_API BROMAIDA_STDCALL
 #define F_CALL F_API
 #define F_CALLBACK F_CALL
 
