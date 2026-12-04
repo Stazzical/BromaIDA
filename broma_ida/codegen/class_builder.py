@@ -30,7 +30,7 @@ class ClassBuilder:
             # TODO: two-pass codegen to auto-generate secondary vtables in the type library
             # NOTE: not needed with the new clang parser in IDA 9.2+?
             if self._target_platform == "win" and self._graph.is_secondary_override(
-                self._broma_class, sig
+                self._broma_class.name, sig
             ):
                 continue
 
@@ -66,9 +66,7 @@ class ClassBuilder:
         # one blank line separates the virtuals from the fields
         body_lines: list[str] = [*virtuals, *([""] if virtuals and fields else []), *fields]
 
-        bases = ", ".join(
-            f"public {cls}" for cls in self._broma_class.superclasses
-        )
+        bases = ", ".join(f"public {b}" for b in self._graph.bases_of(self._broma_class.name))
         inherit = f" : {bases}" if bases else ""
         namespaces, bare = CppUtils.split_qualified(self._broma_class.name)
 

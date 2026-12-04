@@ -55,6 +55,8 @@ class ClassGraph:
     _classes: dict[str, Class]
     _platform: BROMA_PLATFORMS
     _info: dict[str, "ClassGraph._ClassInfo"]
+    _bases: dict[str, list[str]]
+    _namespace_only: set[str]
 
     class_order: list[str]
 
@@ -77,8 +79,12 @@ class ClassGraph:
         self._platform = platform
 
         self._info = {}
+        self._bases = {
+            name: list(cls.superclasses_for(platform))
+            for name, cls in classes.items()
+        }
         self.class_order = []
-        namespace_prefixes = set()
+        namespace_prefixes: set[str] = set()
 
         for name, cls in classes.items():
             if "::" in name:
@@ -89,12 +95,12 @@ class ClassGraph:
             n for n in namespace_prefixes
             if (cls := classes.get(n)) is not None
             and cls.fields
-            and not cls.superclasses
+            and not self._bases[n]
             and all(
                 (ff := f.getAsFunctionBindField()) is not None and ff.prototype.is_static
                 for f in cls.fields
             )
-            and not any(n in c.superclasses for c in classes.values())
+            and not any(n in bases for bases in self._bases.values())
         }
 
         # inherited_virtuals needs all _ClassInfo to already exist
@@ -179,31 +185,29 @@ class ClassGraph:
         # getting all virtual functions that the bases
         # (and also their bases) declare themselves
         sigs: set[FunctionSignature] = set()
-        for base_name in cls.superclasses:
-            base_info = self._info.get(base_name)
+        for base in self._bases.get(cls_name, []):
+            base_info = self._info.get(base)
             if base_info:
                 sigs |= set(base_info.own_virtuals)
-
-            sigs |= self.get_inherited_virtuals(base_name)
+            sigs |= self.get_inherited_virtuals(base)
 
         for sig in sigs:
             info.inherited_virtuals_by_name.setdefault(sig.name, set()).add(sig)
 
         return sigs
 
-    @staticmethod
-    def primary_base(i_cls: Class) -> str:
-        """First superclass."""
-        if i_cls is None or not i_cls.superclasses:
-            return ""
-        return i_cls.superclasses[0]
+    def bases_of(self, name: str) -> list[str]:
+        """Superclass names of `name` on this graph's platform, in declaration order."""
+        return self._bases.get(name, [])
 
-    @staticmethod
-    def secondary_bases(i_cls: Class) -> list[str]:
+    def primary_base(self, name: str) -> str:
+        """First superclass."""
+        bases = self._bases.get(name)
+        return bases[0] if bases else ""
+
+    def secondary_bases(self, name: str) -> list[str]:
         """All superclasses beyond the first."""
-        if i_cls is None or len(i_cls.superclasses) < 2:
-            return []
-        return i_cls.superclasses[1:]
+        return self._bases.get(name, [])[1:]
 
     def is_override(
         self,
@@ -228,7 +232,7 @@ class ClassGraph:
 
     def is_secondary_override(
         self,
-        cls: Class,
+        cls_name: str,
         sig: FunctionSignature
     ) -> bool:
         """
@@ -236,18 +240,16 @@ class ClassGraph:
         from a secondary base in the inheritance chain.
 
         Args:
-            cls (Class):
-                The `Class` instance the function to check comes from.
+            cls_name (str):
+                Name of the `Class` instance the function
+                to check comes from.
             sig (FunctionSignature):
                 The signature of the function to check for.
 
         Returns:
             bool
         """
-        if cls is None:
-            return False
-
-        for base_name in self.secondary_bases(cls):
+        for base_name in self.secondary_bases(cls_name):
             base_info = self._info.get(base_name)
             if base_info is None:
                 continue
@@ -436,7 +438,7 @@ class ClassGraph:
         if info is None:
             return None
 
-        deps: list[str] = list(cls.superclasses)
+        deps: list[str] = list(self._bases[class_name])
         seen: set[str] = set(deps)
 
         for entries in info.type_refs.values():
