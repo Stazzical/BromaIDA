@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    # master is covered by nightly.yml, which calls this
+    branches-ignore: [master]
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.13"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Syntax
+        run: python -m compileall -q BromaIDA.py broma_ida utils
+
+      - name: Lint (real bugs only)
+        run: |
+          pip install ruff vermin
+          ruff check --select E9,F63,F7,F82 --target-version py310 .
+
+      - name: Python floor (3.10)
+        run: vermin --target=3.10- --eval-annotations --no-tips --violations BromaIDA.py broma_ida
+
+      - name: Release metadata
+        run: python utils/release.py check

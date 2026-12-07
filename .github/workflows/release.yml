@@ -1,0 +1,76 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "SemVer without the leading v (8.4.0 or 8.5.0-rc.1)"
+        required: true
+        type: string
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    if: github.event_name == 'push' || github.ref == 'refs/heads/master'
+    uses: ./.github/workflows/ci.yml
+
+  release:
+    needs: ci
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.10"
+
+      - name: Resolve version
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            V="${INPUT_VERSION#v}"
+          else
+            V="${GITHUB_REF_NAME#v}"
+          fi
+          [[ "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || { echo "bad version: $V" >&2; exit 1; }
+          echo "VERSION=$V" >> "$GITHUB_ENV"
+
+      - name: Verify tag against metadata and changelog
+        if: github.event_name == 'push'
+        run: python utils/release.py verify "$VERSION"
+
+      - name: Bump, commit and tag
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          if git rev-parse -q --verify "refs/tags/v$VERSION" >/dev/null; then
+            echo "tag v$VERSION already exists" >&2; exit 1
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          python utils/release.py bump "$VERSION"
+          git diff --quiet || git commit -am "release: v$VERSION"
+          git tag -a "v$VERSION" -m "BromaIDA v$VERSION"
+          git push origin HEAD:master "v$VERSION"
+
+      - name: Build zip and notes
+        run: |
+          mkdir -p dist
+          python utils/release.py package "$VERSION" "dist/BromaIDA-v$VERSION.zip"
+          python utils/release.py notes "$VERSION" > dist/notes.md
+
+      - name: Publish
+        run: |
+          if [[ "$VERSION" == *-* ]]; then KIND="--prerelease"; else KIND="--latest"; fi
+          gh release create "v$VERSION" "dist/BromaIDA-v$VERSION.zip" \
+            --title "BromaIDA v$VERSION" --notes-file dist/notes.md --verify-tag $KIND

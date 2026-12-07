@@ -1,4 +1,4 @@
-from typing import Callable, Self
+from typing import Callable
 
 from ida_kernwin import Form
 

@@ -1,0 +1,50 @@
+name: Nightly
+
+on:
+  push:
+    branches: [master]
+    paths-ignore:
+      - "**.md"
+      - "assets/**"
+      - ".gitignore"
+
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  nightly:
+    needs: ci
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.10"
+
+      - name: Build
+        run: |
+          SHORT="${GITHUB_SHA::7}"
+          BASE="$(python utils/release.py version)"
+          mkdir -p dist
+          python utils/release.py package "$BASE+nightly.$SHORT" dist/BromaIDA-nightly.zip
+          {
+            echo "Automated build of \`master\` at $SHORT. Nightly development release."
+            echo
+            python utils/release.py notes Unreleased || true
+          } > dist/notes.md
+          echo "SHORT=$SHORT" >> "$GITHUB_ENV"
+
+      - name: Replace the nightly release
+        run: |
+          gh release delete nightly --cleanup-tag --yes || true
+          gh release create nightly dist/BromaIDA-nightly.zip \
+            --target "$GITHUB_SHA" --prerelease \
+            --title "Nightly ($SHORT)" --notes-file dist/notes.md
