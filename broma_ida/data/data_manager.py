@@ -1,4 +1,4 @@
-from typing import Self, Any
+from typing import Any
 from pathlib import Path
 from pickle import UnpicklingError
 import shelve
@@ -11,11 +11,11 @@ class DataManager:
 
     __default_argument = object()
 
-    __instance: Self = None  # type: ignore[assignment]
+    __instance: "DataManager" = None  # type: ignore[assignment]
     __shelf: shelve.Shelf[Any] = None  # type: ignore[assignment]
     __shelf_path: Path = None  # type: ignore[assignment]
 
-    def __new__(cls, *args, **kwargs) -> Self:
+    def __new__(cls, *args, **kwargs) -> "DataManager":
         if not cls._DataManager__instance:  # type: ignore[has-type]
             cls._DataManager__instance = super(DataManager, cls).__new__(
                 cls, *args, **kwargs
@@ -111,13 +111,6 @@ class DataManager:
             value (Any)
         """
         self.__shelf[key] = value
-
-    # def register_idb(self, idb_hash: str, ) -> None:
-    #     """_summary_
-
-    #     Args:
-    #         idb_hash (str): _description_
-    #     """
 
     def close(self):
         """Closes the DataManager. Saves everything to the shelf."""

@@ -74,12 +74,13 @@ class SettingsForm(DynamicForm):
             "iGitHubButton": Form.ButtonInput(self.onGitHubButton, swidth="25"),
         })
 
+        groups_text = "\n\n".join(group_blocks)
         layout = f"""STARTITEM 0
 BUTTON YES OK
 BUTTON CANCEL Cancel
 {PLUGIN_NAME}
 {{FormChangeCb}}
-{"\n\n".join(group_blocks)}
+{groups_text}
 
             {{cFooterLabel1}}
           {{cFooterLabel2}}

@@ -36,8 +36,9 @@ class AskPopup:
         Returns:
             int: The selected button.
         """
+        hide_cancel = "HIDECANCEL\n" if self.button3 is None else ""
         return ask_buttons(
             self.button1, self.button2, self.button3, self.default,
             f"TITLE {self.title}\nICON {self.icon}\nAUTOHIDE {self.autohide}\n"
-            f"{'HIDECANCEL\n' if self.button3 is None else ''}{self.text}"
+            f"{hide_cancel}{self.text}"
         )

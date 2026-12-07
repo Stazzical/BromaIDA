@@ -12,14 +12,14 @@ class MainForm(DynamicForm):
     """Main plugin form."""
 
     version: str
-    on_import_button: Callable[[Self, int], None]
-    on_export_button: Callable[[Self, int], None]
+    on_import_button: Callable[["MainForm", int], None]
+    on_export_button: Callable[["MainForm", int], None]
 
     def __init__(
         self,
         binary_info: str,
-        on_import_button: Callable[[Self, int], None],
-        on_export_button: Callable[[Self, int], None]
+        on_import_button: Callable[["MainForm", int], None],
+        on_export_button: Callable[["MainForm", int], None]
     ):
         self.on_import_button = on_import_button
         self.on_export_button = on_export_button
