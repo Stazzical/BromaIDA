@@ -22,6 +22,8 @@ Versions after 7.3.1 (inherited from the upstream project) were never published 
 
 ## [Unreleased]
 
+## [8.4.0] - 2026-12-07
+
 This is the first proper release done on this fork since its creation.
 
 ### Added
@@ -73,4 +75,5 @@ This is the first proper release done on this fork since its creation.
 - IDAClang was removed on IDA 9.5. This denied the plugin from working.
 - The plugin version was being hashed along with the codegen header every time.
 
-[Unreleased]: https://github.com/Stazzical/BromaIDA/commits/master
+[Unreleased]: https://github.com/Stazzical/BromaIDA/compare/v8.4.0...HEAD
+[8.4.0]: https://github.com/Stazzical/BromaIDA/releases/tag/v8.4.0

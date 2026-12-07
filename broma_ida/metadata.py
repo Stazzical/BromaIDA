@@ -1,4 +1,4 @@
-__version__ = "8.3.0"
+__version__ = "8.4.0"
 __author__ = "SpaghettDev"
 __maintainer__ = "Stazzical"
 __credits__ = ["Calloc", "prevter", "iAndy_HD3", "undefined06855", "slideglide"]
