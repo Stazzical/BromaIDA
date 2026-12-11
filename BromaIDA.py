@@ -107,6 +107,7 @@ def ensure_snapshot(binfo, entry_name: str) -> bool:
     dm, state = DataManager(), IDBState()
     imports = state.get_data("import.count", 0)
 
+    dm.refresh()
     if dm.get_option("snapshot_before_import"):
         if imports == 0:
             return _take_snapshot_ui(binfo, entry_name)
@@ -122,6 +123,7 @@ def ensure_snapshot(binfo, entry_name: str) -> bool:
         # closing the dialog cancels
         return choice == ASKBTN_BTN2
 
+    dm.refresh()
     # first-time-only prompt to encourage use of snapshots
     if imports == 0 and not dm.get_data("snapshot_prompt_seen", False):
         choice = AskPopup(

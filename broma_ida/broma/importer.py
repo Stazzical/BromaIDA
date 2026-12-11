@@ -612,6 +612,7 @@ class BromaImporter:
                     "Proceeding with type import."
                 )
 
+        DataManager().refresh()
         if import_types:
             if self._verify_types_preimport(self._graph.stl_type_definitions):
                 type_prompt = AskPopup(
@@ -627,6 +628,7 @@ class BromaImporter:
                     DataManager().set_option("import_types", False)
                     print("[-] BromaImporter: Types import cancelled and disabled by user.")
                 elif types_file is not None:
+                    DataManager().refresh()
                     self.has_types = self.import_types(types_file, parser_name) # type: ignore
                     resolve_type_tinfo.cache_clear()
 
@@ -790,6 +792,7 @@ class BromaImporter:
         resolved_count = 0
         applier = SignatureApplier(self._nontrivials)
 
+        DataManager().refresh()
         # first do a pass for non-duplicate bindings
         while self.bindings:
             binding = self.bindings.pop()

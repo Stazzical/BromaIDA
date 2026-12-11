@@ -222,7 +222,7 @@ class BromaExporter:
                 broma_ret is not None
                 and not binding.ret.is_unknown
                 and binding.ret != RetType(broma_ret)
-        ):
+            ):
             self.num_ret_exports += 1
 
             sub_repl = binding.ret.type
@@ -485,6 +485,7 @@ class BromaExporter:
                     func, current_class_name
                 )
 
+                DataManager().refresh()
                 if qualified_name in self.overloads:
                     if resolve_parser(DataManager().get_option("use_new_clang")) is None:
                         fw.write(line)

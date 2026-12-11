@@ -94,6 +94,7 @@ BUTTON CANCEL Cancel
 
     def setup(self):
         dm = DataManager()
+        dm.refresh()
         for s in ALL_SETTINGS:
             getattr(self, s.control_name).checked = dm.get_option(s.key)
 
