@@ -111,6 +111,7 @@ class ClassGraph:
 
         self._emit_order()
 
+        DataManager().refresh()
         if DataManager().get_option("debug_info"):
             self._diagnose_broken_overrides()
 

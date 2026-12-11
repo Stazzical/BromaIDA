@@ -144,16 +144,18 @@ def check_format(
     if currentfmt > targetfmt:
         raise UnusableDataError(f"{name} with format {currentfmt} is newer than current format {targetfmt}")
 
-    while currentfmt < targetfmt:
-        migrate = migrations.get(currentfmt)
-        if migrate is None:
-            raise UnusableDataError(f"{name}: no migration from format {currentfmt} available")
+    if currentfmt < targetfmt:
+        print(f"[!] BromaIDA: Migrating '{name}' to new format version...")
+        while currentfmt < targetfmt:
+            migrate = migrations.get(currentfmt)
+            if migrate is None:
+                raise UnusableDataError(f"{name}: no migration from format {currentfmt} available")
 
-        raw = migrate(raw)
-        new_fmt = raw["__meta__"]["format"]
-        if new_fmt <= currentfmt:
-            raise UnusableDataError(f"{name}: migration from format {currentfmt} did not advance")
+            raw = migrate(raw)
+            new_fmt = raw["__meta__"]["format"]
+            if new_fmt <= currentfmt:
+                raise UnusableDataError(f"{name}: migration from format {currentfmt} did not advance")
 
-        currentfmt = new_fmt
+            currentfmt = new_fmt
 
     return raw
