@@ -23,6 +23,8 @@ MAX_FILE_BYTES = 4 * 1024 * 1024
 
 _KEY_RE = re.compile(r"[a-z][a-z0-9_.]{0,63}")
 
+# pre-JSON shelf's file name
+_LEGACY_SHELF_NAME = "shelf"
 # non-option keys that older versions kept in the shelf
 _LEGACY_DATA_KEYS = frozenset({"snapshot_prompt_seen"})
 
@@ -142,7 +144,7 @@ class DataManager:
             cls._instance = inst
         return cls._instance
 
-    def init(self, filepath: Path | None) -> None:
+    def init(self, filepath: str | os.PathLike[str] | None) -> None:
         """
         Initializes the DataManager instance.
 
@@ -151,8 +153,12 @@ class DataManager:
                 minus the `.json` suffix. Using `None` will skip storing
                 any data and keep everything in memory.
         """
+        target = None if filepath is None else Path(os.fspath(filepath)).absolute()
         if self._ready:
+            if target != self._target:
+                raise DataManagerError(f"already initialized with {self._target}; call close() first")
             return
+        self._target = target
 
         self._ready = True
         self._file: Path | None = None
@@ -162,17 +168,14 @@ class DataManager:
         if filepath is None:
             return
 
-        # same base path the old shelf used
-        filepath = Path(filepath)
-        file = filepath.with_name(filepath.name + ".json")
-
+        file = Path(os.fspath(filepath)).absolute()
         try:
             file.parent.mkdir(parents=True, exist_ok=True)
             # read json file if exists, otherwise start fresh and migrate any old shelf data
             if file.exists():
                 state = self._load_json(file)
             else:
-                state = self._import_legacy_shelf(filepath)
+                state = self._import_legacy_shelf(file.with_name(_LEGACY_SHELF_NAME))
                 self._write(file, state)
         except OSError as e:
             _warn(f"cannot use {file} ({e}); settings will not persist")
@@ -184,7 +187,11 @@ class DataManager:
         self._state, self._file = state, file
 
     def refresh(self) -> None:
-        """Re-reads the file to pick up potential changes made by other IDA instances."""
+        """
+        Re-reads the data store file.
+        Useful if you have something externally modifying it.
+        """
+        # NOTE: Run this before get_* calls since other IDA instances can change the file
         self._require()
         if self._file is not None:
             try:
@@ -296,7 +303,7 @@ class DataManager:
 
     def get(self, key: str, default: Any = None) -> Any:
         """
-        DEPRECATED!!! Use `get_option`/`get_data`.
+        DEPRECATED: Use `get_option`/`get_data`.
 
         Gets the value of a key from the data store.
 
@@ -312,7 +319,7 @@ class DataManager:
 
     def set(self, key: str, value: Any) -> None:
         """
-        DEPRECATED!!! Use `set_option`/`set_data`.
+        DEPRECATED: Use `set_option`/`set_data`.
 
         Sets a key's value in the data store.
 
