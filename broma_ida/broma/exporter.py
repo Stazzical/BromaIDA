@@ -217,7 +217,7 @@ class BromaExporter:
 
         broma_ret = parsed_broma_line.group(2)
 
-        if DataManager().get("export_return_types") and (
+        if DataManager().get_option("export_return_types") and (
                 # not ctor or dtor
                 broma_ret is not None
                 and not binding.ret.is_unknown
@@ -237,7 +237,7 @@ class BromaExporter:
                 new_line
             )  # type: ignore
 
-        if DataManager().get("export_args_names"):
+        if DataManager().get_option("export_args_names"):
             broma_args, broma_variadic = self._parse_broma_params(
                 parsed_broma_line, binding.class_name
             )
@@ -486,7 +486,7 @@ class BromaExporter:
                 )
 
                 if qualified_name in self.overloads:
-                    if resolve_parser(DataManager().get("use_new_clang", False)) is None:
+                    if resolve_parser(DataManager().get_option("use_new_clang")) is None:
                         fw.write(line)
                         continue
 

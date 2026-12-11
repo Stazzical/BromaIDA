@@ -255,7 +255,7 @@ class DataManager:
 
     # ---- deprecated methods, will be removed soon ----
 
-    def dget(self, key: str, default: Any = None) -> Any:
+    def get(self, key: str, default: Any = None) -> Any:
         """
         DEPRECATED: Use `get_option`/`get_data`.
 
@@ -271,7 +271,7 @@ class DataManager:
         )
         return self.get_option(key)
 
-    def dset(self, key: str, value: Any) -> None:
+    def set(self, key: str, value: Any) -> None:
         """
         DEPRECATED: Use `set_option`/`set_data`.
 

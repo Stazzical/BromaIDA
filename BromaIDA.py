@@ -73,7 +73,7 @@ def describe_binary(binfo) -> str:
         f"Binary: {binfo.filename}",
         f"Target: {p.printable}, {binfo.arch}",
         f"ABI: {'Itanium' if p.itanium_abi else 'MSVC'}  |  Image base: {hex(get_imagebase())}",
-        f"Imports into this IDB: {IDBState().get('import.count', 0)}",
+        f"Imports into this IDB: {IDBState().get_data('import.count', 0)}",
         f"IDA {ENV_IDA_VERSION / 100:.1f}  |  PyBroma v{pybroma_version}",
     ])
 
@@ -105,9 +105,9 @@ def ensure_snapshot(binfo, entry_name: str) -> bool:
         bool: False if the user cancelled the import.
     """
     dm, state = DataManager(), IDBState()
-    imports = state.get("import.count", 0)
+    imports = state.get_data("import.count", 0)
 
-    if dm.get("snapshot_before_import", False):
+    if dm.get_option("snapshot_before_import"):
         if imports == 0:
             return _take_snapshot_ui(binfo, entry_name)
 
@@ -123,9 +123,9 @@ def ensure_snapshot(binfo, entry_name: str) -> bool:
         return choice == ASKBTN_BTN2
 
     # first-time-only prompt to encourage use of snapshots
-    if imports == 0 and not dm.get("snapshot_prompt_seen", False):
+    if imports == 0 and not dm.get_data("snapshot_prompt_seen", False):
         choice = AskPopup(
-            "BromaIDA is about to change this database:\n"
+            "BromaIDA is about to modify this IDB database:\n"
             "types, function names and signatures may drastically alter.\n"
             "A snapshot lets you roll back from IDA's Database Snapshot Manager.\n\n"
             "(Snapshots take disk space. You can change this later in Settings.)",
@@ -135,9 +135,9 @@ def ensure_snapshot(binfo, entry_name: str) -> bool:
         if choice == ASKBTN_CANCEL:
             return False
 
-        dm.set("snapshot_prompt_seen", True)
+        dm.set_data("snapshot_prompt_seen", True)
         if choice == ASKBTN_BTN3:
-            dm.set("snapshot_before_import", True)
+            dm.set_option("snapshot_before_import", True)
 
         if choice in (ASKBTN_BTN1, ASKBTN_BTN3):
             return _take_snapshot_ui(binfo, entry_name)
@@ -170,7 +170,7 @@ def on_import(form: MainForm, code: int = 0):
 
         # mark before mutating, so an interrupted import still counts
         state = IDBState()
-        state.set("import.count", state.get("import.count", 0) + 1)
+        state.set_data("import.count", state.get_data("import.count", 0) + 1)
 
         broma_importer.parse_bromas()
         broma_importer.import_into_idb()
@@ -240,7 +240,7 @@ def bida_main():
         stop()
 
     DataManager().init(
-        SHELF_DIR.user_config_path / "shelf"
+        SHELF_DIR.user_config_path / "bida_data.json"
     )
 
     form_code = MainForm(
@@ -265,7 +265,10 @@ class BromaIDAPlugin(ida_plugin_t):
 
     def init(self):
         """Ran on plugin load."""
-        ida_msg(f"{PLUGIN_NAME} v{__version__} initialized. Using PyBroma version v{pybroma_version}.\n    {self.help}\n")
+        ida_msg(
+            f"{PLUGIN_NAME} v{__version__} initialized. "
+            f"Using PyBroma version v{pybroma_version}.\n    {self.help}\n"
+        )
 
         return IDA_PLUGIN_KEEP
 
