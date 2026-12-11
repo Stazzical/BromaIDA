@@ -345,7 +345,7 @@ class SignatureApplier:
             f"{self.failed} failed ({self.checked} checked)."
         )
 
-        if self.reasons and DataManager().get("debug_info"):
+        if self.reasons and DataManager().get_option("debug_info"):
             top_item = self.reasons.most_common(1)
             max_count_val = top_item[0][1] if top_item else 0
             width = max(5, len(str(max_count_val)))

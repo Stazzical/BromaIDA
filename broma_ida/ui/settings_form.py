@@ -94,8 +94,9 @@ BUTTON CANCEL Cancel
 
     def setup(self):
         dm = DataManager()
+        dm.refresh()
         for s in ALL_SETTINGS:
-            getattr(self, s.control_name).checked = dm.get(s.key, s.default)
+            getattr(self, s.control_name).checked = dm.get_option(s.key)
 
     def onFormChange(self, fid: int) -> int:
         super().onFormChange(fid)
@@ -114,7 +115,7 @@ BUTTON CANCEL Cancel
             watched.append(getattr(self, new_clang.control_name).id)
 
         if fid in watched:
-            use_new = self._pending.get("use_new_clang", DataManager().get("use_new_clang", False))
+            use_new = self._pending.get("use_new_clang", DataManager().get_option("use_new_clang"))
             usable = resolve_parser(use_new) is not None # type: ignore
             self.EnableField(import_ctrl, usable)
             if not usable:
@@ -125,8 +126,7 @@ BUTTON CANCEL Cancel
         if fid == -2:
             dm = DataManager()
             for key, value in self._pending.items():
-                dm.set(key, value)
-            dm.sync()
+                dm.set_option(key, value)
 
         return 1
 

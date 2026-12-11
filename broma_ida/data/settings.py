@@ -1,7 +1,11 @@
 from dataclasses import dataclass, replace
-from typing import Any
+from typing import Any, Callable
 
 from broma_ida.ida.parser import new_clang_is_optional
+
+
+_PLAIN_TYPES = (bool, int, float, str, list, dict)
+"""Plain JSON types"""
 
 
 @dataclass(frozen=True, slots=True)
@@ -12,6 +16,15 @@ class SettingDefinition:
     label: str          # settings form option name
     tooltip: str = ""   # settings form tooltip that shows when you hover over the option
     available: bool = True
+    value_type: type = bool
+    validate: Callable[[Any], bool] | None = None
+    renamed_from: tuple[str, ...] = ()
+
+    def __post_init__(self):
+        if self.value_type not in _PLAIN_TYPES:
+            raise TypeError(f"{self.key}: value_type must be one of {_PLAIN_TYPES}")
+        if type(self.default) is not self.value_type:
+            raise TypeError(f"{self.key}: default is not a {self.value_type.__name__}")
 
 
 @dataclass(frozen=True, slots=True)
@@ -21,7 +34,7 @@ class SettingsGroup:
     settings: tuple[SettingDefinition, ...]
 
 
-# this dynamically populates SettingsForm
+# this dynamically populates SettingsForm and DataManager
 _GROUPS: tuple[SettingsGroup, ...] = (
     SettingsGroup(
         title="General Settings",
@@ -33,7 +46,7 @@ _GROUPS: tuple[SettingsGroup, ...] = (
                 "always_overwrite_merge_information",
                 "rAlwaysOverwriteMergeInformation",
                 False,
-                "Always Overwrite Function Comments with Merge Information",
+                "Always Overwrite Function Comments",
                 "Do not prompt when there is a mismatch in merge information "
                 "stored in function comments.",
             ),
@@ -100,9 +113,8 @@ _GROUPS: tuple[SettingsGroup, ...] = (
                 "debug_info",
                 "rEnableDebugInfo",
                 False,
-                "Enable Debug Info",
-                "Enable debug information logging "
-                "when importing Broma files.",
+                "Enable Debug Information",
+                "Enable debug information logging.",
             ),
         ),
     ),
@@ -116,8 +128,8 @@ _GROUPS: tuple[SettingsGroup, ...] = (
                 True,
                 "Import Types",
                 "Enables importing of the defined classes from the input "
-                "Broma files, alongside some pre-made headers for "
-                "Cocos2d-x and other components.\nWill yield VTables and "
+                "Broma file,\nalongside some pre-made headers for "
+                "Cocos2d-x and other components.\n\nWill yield VTables and "
                 "members for IDA to digest and resolve in psuedocodes.",
             ),
             SettingDefinition(
@@ -125,7 +137,7 @@ _GROUPS: tuple[SettingsGroup, ...] = (
                 "rSetDefaultParserArguments",
                 True,
                 "Set Default Parser Arguments",
-                "Sets IDAClang's parser arguments to automatically suit "
+                "Sets the type parser's arguments to automatically suit "
                 "the current binary's platform.",
             ),
             SettingDefinition(
@@ -134,18 +146,18 @@ _GROUPS: tuple[SettingsGroup, ...] = (
                 False,
                 "Ignore Mismatched Structs",
                 "Disable checking if BromaIDA's structs match from a "
-                "previous import. (NOT RECOMMENDED)\nIf enabled, no "
-                "warning will be issued for importing types over "
-                "previously imported types.\nOverwriting types may "
-                "potentially silently fail.",
+                "previous import. (NOT RECOMMENDED)\n\nIf enabled, no "
+                "warning will be issued for\nimporting types over "
+                "mismatch with previously imported types.\n"
+                "Overwriting types may potentially silently fail.",
             ),
             SettingDefinition(
                 "use_new_clang",
                 "rUseNewClang",
                 False,
                 "Use New Clang Parser (Experimental)",
-                "Imports types with IDA's new LibTooling-based clang parser "
-                "instead of IDAClang.\nParse errors are reported instead of "
+                "Imports types with IDA's new LibTooling-based Clang parser "
+                "instead of IDAClang.\nParse errors are reported without "
                 "crashing IDA,\nwhich helps with debugging bad headers.\n\n"
                 "IDAClang is removed in IDA 9.5, where this parser is always used.",
                 available=new_clang_is_optional(),
@@ -164,3 +176,15 @@ ALL_SETTINGS: tuple[SettingDefinition, ...] = tuple(
 SETTINGS_BY_KEY: dict[str, SettingDefinition] = {
     s.key: s for s in ALL_SETTINGS
 }
+
+# includes options hidden by `available=False` (e.g. use_new_clang on IDA 9.5+),
+# so get_option() returns their default instead of raising
+ALL_DEFINED: tuple[SettingDefinition, ...] = tuple(
+    s for g in _GROUPS for s in g.settings
+)
+DEFINED_BY_KEY: dict[str, SettingDefinition] = {
+    s.key: s for s in ALL_DEFINED
+}
+
+RENAMED_KEYS: dict[str, str] = {old: s.key for s in ALL_DEFINED for old in s.renamed_from}
+assert not RENAMED_KEYS.keys() & DEFINED_BY_KEY.keys(), "a retired option name was reused"

@@ -1,124 +1,370 @@
-from typing import Any
-from pathlib import Path
-from pickle import UnpicklingError
+import dbm
+import json
+import os
+import re
 import shelve
+import warnings
+from copy import deepcopy
+from pathlib import Path
+from typing import Any, Callable
 
-from broma_ida.data.settings import ALL_SETTINGS
+from broma_ida.data import storage
+from broma_ida.data.settings import (
+    DEFINED_BY_KEY, RENAMED_KEYS
+)
+from broma_ida.data.storage import (
+    UnusableDataError, InvalidValueError,
+    MAX_OPTION_BYTES, MAX_DATA_VALUE_BYTES,
+    MAX_DATA_DUMP_BYTES
+)
+
+
+# bump + add a _MIGRATIONS entry on every breaking change
+FORMAT = 2
+
+# pre-JSON shelf's file name
+_LEGACY_SHELF_NAME = "shelf"
+# non-option keys that older versions kept in the shelf
+_LEGACY_DATA_KEYS = frozenset({"snapshot_prompt_seen"})
+# dummy const used to signal deletion to _commit
+_DELETE = object()
+
+
+def _migrate_0(raw: dict[str, Any]) -> dict[str, Any]:
+    """Format 0: the flat pickle shelf (upstream, and this fork before JSON)."""
+    raw = dict(raw)
+    # a renamed option's old key is reused, unless the new key has a value
+    for old, new in RENAMED_KEYS.items():
+        if old in raw and new not in raw:
+            raw[new] = raw.pop(old)
+        else:
+            raw.pop(old, None)
+
+    state = storage.fresh(FORMAT)
+    for key, value in raw.items():
+        if key in _LEGACY_DATA_KEYS:
+            try:
+                state["data"][key] = storage.encode(value, storage.MAX_DATA_VALUE_BYTES, key)
+            except storage.InvalidValueError:
+                pass
+        else:
+            # unknown/invalid ones get dropped by _sanitize_options later
+            state["options"][key] = value
+
+    return state
+
+# format N -> N+1, applied in order to the raw JSON dict
+_MIGRATIONS: dict[int, Callable[[dict[str, Any]], dict[str, Any]]] = {0: _migrate_0}
+
+
+class DataManagerError(Exception): ...
+class NotInitializedError(DataManagerError, RuntimeError): ...
+
+
+def _warn(msg: str) -> None:
+    print(f"[!] BromaIDA.DataManager: {msg}")
 
 
 class DataManager:
-    """Manages saved data. This class is a singleton."""
+    """
+    Saved plugin data. This class is a singleton.
 
-    __default_argument = object()
+    Keeps three separate sets of data:
+    - __meta__: stores information like the format version.
+    - options:  populated from data/settings.py, typed, strict (unknown keys raise).
+    - data:     free-form, but plain JSON only and size-capped.
 
-    __instance: "DataManager" = None  # type: ignore[assignment]
-    __shelf: shelve.Shelf[Any] = None  # type: ignore[assignment]
-    __shelf_path: Path = None  # type: ignore[assignment]
+    Initialize the instance with `init(filepath | None)` and close it with `close()`.
+    - init(path) persists encoded JSON data to '<path>';
+    - init(None) is a throwaway in-memory instance that never touches disk.
+    """
 
-    def __new__(cls, *args, **kwargs) -> "DataManager":
-        if not cls._DataManager__instance:  # type: ignore[has-type]
-            cls._DataManager__instance = super(DataManager, cls).__new__(
-                cls, *args, **kwargs
-            )
+    FORMAT = FORMAT
+    _instance: "DataManager" = None # type: ignore
+    _ready: bool = False
+    _file: Path | None = None
+    _state: dict[str, Any] = None   # type: ignore
 
-        return cls._DataManager__instance  # type: ignore[misc]
+    def __new__(cls) -> "DataManager":
+        if cls._instance is None:
+            inst = super().__new__(cls)
+            inst._ready = False
+            inst._file = None
+            inst._state = None  # type: ignore
+            cls._instance = inst
+        return cls._instance
 
-    def _init_values(self):
-        """Initializes DataManager's values."""
-        try:
-            for s in ALL_SETTINGS:
-                self.get(s.key, s.default)
-        except (UnpicklingError, EOFError, OSError) as e:
-            print(
-                "[!] BromaDataManager: Failed to initialize "
-                f"values ({e})! Saved settings are not loaded!"
-            )
-            self._delete_shelf()
-            self.__shelf = shelve.Shelf({})
-
-    def init(self, filepath: Path):
+    def init(self, filepath: str | os.PathLike[str] | None) -> None:
         """
-        Initializes a DataManager instance.
+        Initializes the DataManager instance.
 
         Args:
-            filepath (Path): Path to the shelf file.
+            filepath (Path | None): Path to the JSON data file.
+                Using `None` will skip storing any data and
+                keep everything in memory.
         """
-        if self.__shelf is not None:
+        target = None if filepath is None else Path(os.fspath(filepath)).absolute()
+        if self._ready:
+            if target != self._target:
+                raise DataManagerError(f"already initialized with {self._target}; call close() first")
+            return
+        self._target = target
+
+        self._ready = True
+        self._file: Path | None = None
+        self._state: dict[str, Any] = storage.fresh(FORMAT)
+
+        # in-memory settings, skip using file
+        if filepath is None:
             return
 
-        self.__shelf_path = filepath
-
+        file = Path(os.fspath(filepath)).absolute()
         try:
-            filepath.parent.mkdir(parents=True, exist_ok=True)
-            self.__shelf = shelve.open(filepath)
-        except PermissionError:
-            print(
-                f"[!] BromaDataManager: No write access to {filepath.parent}! "
-                "Settings will not persist between sessions!"
-            )
-            self.__shelf = shelve.Shelf({})
-        except (UnpicklingError, EOFError, OSError) as e:
-            print(
-                f"[!] BromaDataManager: Shelf is corrupted ({e})! "
-                "Resetting to default values."
-            )
-            self._delete_shelf()
-            self.__shelf = shelve.open(filepath)
+            file.parent.mkdir(parents=True, exist_ok=True)
+            # read json file if exists, otherwise start fresh and migrate any old shelf data
+            if file.exists():
+                state = self._load_json(file)
+            else:
+                state = self._import_legacy_shelf(file.with_name(_LEGACY_SHELF_NAME))
+                self._write(file, storage.dump(state))
+        except OSError as e:
+            _warn(f"cannot use {file} ({e}); settings will not persist")
+            return
+        except UnusableDataError as e:
+            _warn(str(e))
+            return
 
-        self._init_values()
+        self._state, self._file = state, file
 
-    def sync(self):
-        """Manually syncs changes to the shelf."""
-        self.__shelf.sync()
-
-    def has(self, key: str) -> bool:
+    def refresh(self) -> None:
         """
-        Checks if the shelf has the given key.
+        Re-reads the data store file.
+        Useful if you have something externally modifying it.
+        """
+        # NOTE: Run this before get_* calls since other IDA instances can change the file
+        self._require()
+        if self._file is not None:
+            try:
+                self._state = self._load_json(self._file)
+            except (OSError, UnusableDataError):
+                pass
+
+    def close(self) -> None:
+        """Closes the DataManager instance."""
+        self._ready, self._file, self._state = False, None, None    # type: ignore
+
+    # ---- options ----
+
+    def get_option(self, key: str) -> Any:
+        """
+        Gets the value of an option from the data store.
 
         Args:
-            key (str)
+            key (str): The key name.
+
+        Returns:
+            Any: The value of the option if set, or its
+                default value if not set.
+        """
+        self._require()
+        opt = storage.option(key)
+        return deepcopy(self._state["options"].get(key, opt.default))
+
+    def set_option(self, key: str, value: Any) -> None:
+        """
+        Sets the value of an option.
+
+        Args:
+            key (str): The key name.
+            value (Any): The value to be set.
+        """
+        self._require()
+        self._commit(
+            "options", key, storage.validate_option(storage.option(key), value)
+        )
+
+    def reset_option(self, key: str) -> None:
+        """
+        Reset an option to its default value.
+
+        Args:
+            key (str): The key name.
+        """
+        self._require()
+        # validate existence, don't need return value
+        storage.option(key)
+        self._commit("options", key, _DELETE)
+
+    # ---- data ----
+
+    def has_data(self, key: str) -> bool:
+        """
+        Check if a data key's value exists in the data store.
+
+        Args:
+            key (str): The key name.
 
         Returns:
             bool
         """
-        return key in self.__shelf
+        self._require()
+        storage.check_key(key)
+        return key in self._state["data"]
 
-    def get(self, key: str, default: Any = __default_argument) -> Any:
+    def get_data(self, key: str, default: Any = None) -> Any:
         """
-        Gets the data of a key from the current shelf instance.
-        Populates the key with the default if the key doesn't exist.
+        Gets the value of a data key from the data store.
+        Returns the default value if the key doesn't exist,
+        but does NOT write the default to the data store.
+
+        Args:
+            key (str): The key name.
+            default (Any): The default value.
+
+        Returns:
+            Any: The value of the data key.
+        """
+        self._require()
+        storage.check_key(key)
+        return deepcopy(self._state["data"].get(key, default))
+
+    def set_data(self, key: str, value: Any) -> None:
+        """
+        Sets a data key's value in the data store.
+
+        Args:
+            key (str): The key name.
+            value (Any): The value to be set.
+        """
+        self._require()
+        storage.check_key(key)
+        self._commit(
+            "data", key, storage.encode(value, MAX_DATA_VALUE_BYTES, f"data '{key}'")
+        )
+
+    def delete_data(self, key: str) -> None:
+        """
+        Deletes a data key's value from the data store.
+
+        Args:
+            key (str): The key name.
+        """
+        self._require()
+        storage.check_key(key)
+        self._commit("data", key, _DELETE)
+
+    # ---- deprecated methods, will be removed soon ----
+
+    def get(self, key: str, default: Any = None) -> Any:
+        """
+        DEPRECATED: Use `get_option`/`get_data`.
+
+        Gets the value of a key from the data store.
 
         Args:
             key (str): The key name.
             default (Any): The default value.
         """
-        if self.has(key):
-            return self.__shelf[key]
-        else:
-            if default is self.__default_argument:
-                raise KeyError(
-                    f"shelf has no '{key}' key and no default value was provided"
-                )
-            self.__shelf[key] = default
-            return default
+        warnings.warn(
+            "DataManager.get is deprecated; use get_option/get_data",
+            DeprecationWarning, stacklevel=2
+        )
+        return self.get_option(key)
 
-    def set(self, key: str, value: Any):
+    def set(self, key: str, value: Any) -> None:
         """
-        Sets a key to a value in the shelf.
+        DEPRECATED: Use `set_option`/`set_data`.
+
+        Sets a key's value in the data store.
 
         Args:
-            key (str)
-            value (Any)
+            key (str): The key name.
+            value (Any): The value to set.
         """
-        self.__shelf[key] = value
+        warnings.warn(
+            "DataManager.set is deprecated; use set_option/set_data",
+            DeprecationWarning, stacklevel=2
+        )
+        self.set_option(key, value)
 
-    def close(self):
-        """Closes the DataManager. Saves everything to the shelf."""
-        if self.__shelf is not None:
-            self.__shelf.close()
-            self.__shelf = None  # type: ignore[assignment]
+    # ---- internals ----
 
-    def _delete_shelf(self):
-        """Deletes the shelf."""
-        for f in self.__shelf_path.parent.glob(f"{self.__shelf_path.stem}*"):
-            f.unlink(missing_ok=True)
+    def _require(self) -> None:
+        """Check if DataManager was properly initialized."""
+        if not self._ready:
+            raise NotInitializedError("DataManager.init() was not called")
+
+    @staticmethod
+    def _sanitized(state: dict[str, Any]) -> dict[str, Any]:
+        state["__meta__"]["format"] = FORMAT
+        options, dropped = storage.sanitize_options(state["options"])
+        state["options"] = options
+        if dropped:
+            _warn(f"ignored obsolete/invalid saved options: {', '.join(sorted(dropped))}")
+        return state
+
+    def _commit(self, section: str, key: str, value: Any) -> None:
+        """Commits a key's value change to the data store."""
+        self.refresh()
+        base = self._state
+
+        new = deepcopy(base)
+        if value is _DELETE:
+            new[section].pop(key, None)
+        else:
+            new[section][key] = value
+
+        # raises InvalidValueError if over the file cap
+        text = storage.dump(new)
+        self._state = new
+        if self._file is not None:
+            try:
+                self._write(self._file, text)
+            except OSError as e:
+                _warn(f"cannot write {self._file} ({e}); settings will not persist")
+                self._file = None
+
+    @staticmethod
+    def _write(file: Path, text: str) -> None:
+        # write and replace atomically so a crash never leaves a half-written file
+        tmp = file.with_name(file.name + ".tmp")
+        tmp.write_text(text, encoding="utf-8")
+        os.replace(tmp, file)
+
+    @classmethod
+    def _load_json(cls, file: Path) -> dict[str, Any]:
+        """Safely load the JSON stored data file."""
+        if file.stat().st_size > MAX_DATA_DUMP_BYTES:
+            raise UnusableDataError(f"{file.name} is larger than {MAX_DATA_DUMP_BYTES} bytes; using in-memory settings")
+
+        try:
+            raw = json.loads(file.read_text(encoding="utf-8"))
+            fmt = raw["__meta__"]["format"]
+            if not isinstance(fmt, int) or not isinstance(raw.get("options"), dict) \
+                    or not isinstance(raw.get("data"), dict):
+                raise ValueError("bad layout")
+        except (ValueError, KeyError, TypeError):
+            # keep it, never delete
+            bad = file.with_name(file.name + ".corrupt")
+            os.replace(file, bad)
+            _warn(f"{file.name} is corrupted; moved to {bad.name}, starting fresh")
+            return storage.fresh(FORMAT)
+
+        raw = storage.check_format(raw, fmt, FORMAT, _MIGRATIONS, file.name)
+        return cls._sanitized(raw)
+
+    @classmethod
+    def _import_legacy_shelf(cls, filepath: Path) -> dict[str, Any]:
+        """Attempts to read the old shelf (format 0) and migrate it."""
+        if not dbm.whichdb(str(filepath)):
+            return storage.fresh(FORMAT)
+
+        try:
+            with shelve.open(str(filepath), flag="r") as shelf:
+                raw = {k: shelf[k] for k in shelf}
+        except Exception as e:
+            _warn(f"could not read the old shelf ({e}); starting fresh")
+            return storage.fresh(FORMAT)
+
+        _warn("migrating old shelf data to the new JSON format...")
+        return cls._sanitized(storage.check_format(raw, 0, FORMAT, _MIGRATIONS, "old shelf"))

@@ -166,35 +166,6 @@ class VerifyUtils:
         return None
 
 
-class BIUtils:
-    """BromaImporter utilities"""
-
-    @staticmethod
-    def prompt_invalid_dir(input_str: str, dm_key: str):
-        """
-        Shows a warning and prompts the user to input a valid directory.
-        Saves the directory to the DataManager key given.
-
-        Args:
-            input_str (str)
-            dm_key (str): The key name to store
-                the resulting input to in DataManager.
-        """
-        ida_warning(
-            f"Importing types with an invalid {input_str}!\n"
-            "Please set one!"
-        )
-        dir_form = DirectoryInputForm(input_str)
-        dir_form.show()
-
-        dir_str = dir_form.saved_controls.iDir
-
-        if not path_exists(dir_str):
-            BIUtils.prompt_invalid_dir(input_str, dm_key)
-
-        DataManager().set(dm_key, dir_str)
-
-
 class BromaImporter:
     """Broma importer of all time using PyBroma now!"""
 
@@ -531,7 +502,7 @@ class BromaImporter:
         Returns:
             bool: True on success
         """
-        if DataManager().get("ignore_mismatched_structs"):
+        if DataManager().get_option("ignore_mismatched_structs"):
             return True
 
         if not VerifyUtils.verify_stl_structs(defs):
@@ -594,8 +565,8 @@ class BromaImporter:
         then also imports the methods and members through
         Codegen if importing types is enabled in settings.
         """
-        import_types: bool = DataManager().get("import_types")
-        use_new_clang = DataManager().get("use_new_clang", False)
+        import_types: bool = DataManager().get_option("import_types")
+        use_new_clang = DataManager().get_option("use_new_clang")
         parser_name = resolve_parser(use_new_clang) if import_types else None
         types_file: Path | None = None
         types_digest = ""
@@ -613,8 +584,8 @@ class BromaImporter:
             types_file = self._codegen.write()
             types_digest = self._compute_types_digest(types_file, parser_name) # type: ignore
 
-            if not DataManager().get("disable_input_hash_check"):
-                if self._state.get("types.digest") == types_digest:
+            if not DataManager().get_option("disable_input_hash_check"):
+                if self._state.get_data("types.digest") == types_digest:
                     if VerifyUtils.bromaida_types_present(self._graph.stl_type_definitions):
                         print(
                             "[-] BromaImporter: Types digest matches the last import. "
@@ -641,6 +612,7 @@ class BromaImporter:
                     "Proceeding with type import."
                 )
 
+        DataManager().refresh()
         if import_types:
             if self._verify_types_preimport(self._graph.stl_type_definitions):
                 type_prompt = AskPopup(
@@ -653,16 +625,17 @@ class BromaImporter:
                 if type_prompt == ASKBTN_BTN2:
                     print("[-] BromaImporter: Types import cancelled by user for this time.")
                 elif type_prompt == ASKBTN_BTN3:
-                    DataManager().set("import_types", False)
+                    DataManager().set_option("import_types", False)
                     print("[-] BromaImporter: Types import cancelled and disabled by user.")
                 elif types_file is not None:
+                    DataManager().refresh()
                     self.has_types = self.import_types(types_file, parser_name) # type: ignore
                     resolve_type_tinfo.cache_clear()
 
                 if self.has_types:
                     # only save after the import verified successfully
-                    self._state.set("types.digest", types_digest)
-                    self._state.set("types.platform", self._binary.platform)
+                    self._state.set_data("types.digest", types_digest)
+                    self._state.set_data("types.platform", self._binary.platform)
 
                     print(
                         f"\n\n[+] BromaImporter: Successfully "
@@ -707,7 +680,7 @@ class BromaImporter:
             return
 
         if not ida_name.startswith("sub_") and not (
-            DataManager().get("always_overwrite_idb") or AskPopup(
+            DataManager().get_option("always_overwrite_idb") or AskPopup(
                 f"Mismatch between Broma ({name}) and IDB ({ida_name})!\n"
                 "Overwrite from Broma or keep current name?",
                 "Overwrite", "Keep", icon="WARNING"
@@ -752,7 +725,7 @@ class BromaImporter:
                 returns to check if type import succeeded, or False
                 if other parts of the process failed.
         """
-        if DataManager().get("set_default_parser_args"):
+        if DataManager().get_option("set_default_parser_args"):
             argv = parser_argv(parser_name, self._binary.profile.clang_args)
             if set_parser_argv(parser_name, argv) != 0:
                 print(f"[!] BromaImporter: Parser '{parser_name}' rejected the default arguments! ({argv})")
@@ -819,6 +792,7 @@ class BromaImporter:
         resolved_count = 0
         applier = SignatureApplier(self._nontrivials)
 
+        DataManager().refresh()
         # first do a pass for non-duplicate bindings
         while self.bindings:
             binding = self.bindings.pop()
@@ -845,7 +819,7 @@ class BromaImporter:
 
             ida_func = get_func(ida_ea)
 
-            if DataManager().get("debug_info"):
+            if DataManager().get_option("debug_info"):
                 if thunk_reason := is_thunk_function(ida_func):
                     print(f"[!] DEBUG BromaImporter: Function {thunk_reason}! ({binding.short_info})")
 
@@ -853,7 +827,7 @@ class BromaImporter:
                     print(f"[!] DEBUG BromaImporter: Function is marked as a library function! ({binding.short_info})")
 
             if ida_func is None \
-                    and not DataManager().get("ignore_unmarked_functions"):
+                    and not DataManager().get_option("ignore_unmarked_functions"):
                 with TempJumpToAddress(ida_ea):
                     if AskPopup(
                         f"{hex(ida_ea)} is not marked as a function by "
@@ -957,7 +931,7 @@ class BromaImporter:
                     f"Correct/Truncated: {new_cmt})! Correcting..."
                 )
             else:
-                if DataManager().get(
+                if DataManager().get_option(
                         "always_overwrite_merge_information"
                     ) or AskPopup(
                         f"{hex(addr)} already has a comment! "
