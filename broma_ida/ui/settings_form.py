@@ -82,12 +82,12 @@ BUTTON CANCEL Cancel
 {{FormChangeCb}}
 {groups_text}
 
-            {{cFooterLabel1}}
-          {{cFooterLabel2}}
-           {{cFooterLabel3}}
-            {{cFooterLabel4}}
+   {{cFooterLabel1}}
+  {{cFooterLabel2}}
+  {{cFooterLabel3}}
+   {{cFooterLabel4}}
 
-            <Open GitHub:{{iGitHubButton}}>
+   <Open GitHub:{{iGitHubButton}}>
 """
 
         super().__init__(layout, controls)

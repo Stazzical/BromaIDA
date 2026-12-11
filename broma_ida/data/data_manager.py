@@ -1,7 +1,6 @@
 import dbm
 import json
 import os
-import re
 import shelve
 import warnings
 from copy import deepcopy
@@ -10,12 +9,11 @@ from typing import Any, Callable
 
 from broma_ida.data import storage
 from broma_ida.data.settings import (
-    DEFINED_BY_KEY, RENAMED_KEYS
+    RENAMED_KEYS
 )
 from broma_ida.data.storage import (
-    UnusableDataError, InvalidValueError,
-    MAX_OPTION_BYTES, MAX_DATA_VALUE_BYTES,
-    MAX_DATA_DUMP_BYTES
+    UnusableDataError,
+    MAX_DATA_VALUE_BYTES, MAX_DATA_DUMP_BYTES
 )
 
 
@@ -367,4 +365,4 @@ class DataManager:
             return storage.fresh(FORMAT)
 
         _warn("migrating old shelf data to the new JSON format...")
-        return cls._sanitized(storage.check_format(raw, 0, FORMAT, _MIGRATIONS, "old shelf"))
+        return cls._sanitized(storage.check_format(raw, 0, FORMAT, _MIGRATIONS, "Old Shelf"))
