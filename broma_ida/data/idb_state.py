@@ -1,54 +1,92 @@
 import json
 from typing import Any
+
 from ida_netnode import netnode
+
+from broma_ida.data import storage
+
+
+FORMAT = 2
+
+
+def _migrate_1(raw: dict[str, Any]) -> dict[str, Any]:
+    """Format 1: flat keys with '__format__' sitting beside them."""
+    state = storage.fresh(FORMAT)
+    state["data"] = {k: v for k, v in raw.items() if k != "__format__"}
+    return state
+
+
+_MIGRATIONS = {1: _migrate_1}
+
+
+def _warn(msg: str) -> None:
+    print(f"[!] BromaIDA.IDBState: {msg}")
 
 
 class IDBState:
     """State data tied to the IDB using a netnode."""
 
     _NODE_NAME = "$ BromaIDA.state"
-    _BLOB_TAG = ord("J")            # one-byte private label for the blob array on that node which holds our JSON
-    _FORMAT = 1                     # format version, idk if it'll be useful in the future
+    """Name to use for the netnode."""
+    _BLOB_TAG = ord("J")
+    """One-byte private label for the blob array on the netnode that holds the JSON data."""
 
-    def _read(self) -> dict[str, Any]:
+    def _load(self) -> dict[str, Any]:
+        """Safely load the netnode used to store state data on the IDB."""
         if not netnode.exist(self._NODE_NAME):
-            return {}
-
-        raw = netnode(self._NODE_NAME).getblob(0, self._BLOB_TAG)
+            return storage.fresh(FORMAT)
+        blob = netnode(self._NODE_NAME).getblob(0, self._BLOB_TAG)
+        if not blob:
+            return storage.fresh(FORMAT)
 
         try:
-            data = json.loads(raw.decode("utf-8")) if raw else {}
-        except ValueError:
-            return {}
+            raw = json.loads(blob.decode("utf-8"))
+            fmt = raw["__meta__"]["format"] if "__meta__" in raw else raw["__format__"]
+            if not isinstance(fmt, int):
+                raise ValueError
+        except (ValueError, KeyError, TypeError):
+            _warn("data is unreadable; starting from empty state")
+            return storage.fresh(FORMAT)
 
-        if not isinstance(data, dict) or data.get("__format__") != self._FORMAT:
-            # reset if format version is different
-            return {}
+        # will run any format upgrades if needed
+        state = storage.check_format(raw, fmt, FORMAT, _MIGRATIONS, "IDB state")
+        if not isinstance(state.get("data"), dict) or not isinstance(state.get("options"), dict):
+            _warn("data has a bad layout; starting from empty state")
+            return storage.fresh(FORMAT)
 
-        return data
+        return state
 
-    def _write(self, data: dict[str, Any]) -> None:
-        data["__format__"] = self._FORMAT
+    def _write(self, state: dict[str, Any]) -> None:
+        text = storage.dump(state)
         node = netnode(self._NODE_NAME, 0, True)
-        node.setblob(
-            json.dumps(data, separators=(",", ":")).encode("utf-8"), 0, self._BLOB_TAG
-        )
+        node.setblob(text.encode("utf-8"), 0, self._BLOB_TAG)
 
-    def has(self, key: str) -> bool:
-        return key in self._read()
+    # ---- options ----
+    # concept idea: ability to set per-IDB override settings
 
-    def get(self, key: str, default: Any = None) -> Any:
-        return self._read().get(key, default)
+    # ---- data ----
 
-    def set(self, key: str, value: Any) -> None:
-        data = self._read()
-        data[key] = value
-        self._write(data)
+    def has_data(self, key: str) -> bool:
+        storage.check_key(key)
+        return key in self._load()["data"]
 
-    def delete(self, key: str) -> None:
-        data = self._read()
-        if data.pop(key, None) is not None:
-            self._write(data)
+    def get_data(self, key: str, default: Any = None) -> Any:
+        storage.check_key(key)
+        return self._load()["data"].get(key, default)
+
+    def set_data(self, key: str, value: Any) -> None:
+        storage.check_key(key)
+        value = storage.encode(value, storage.MAX_DATA_VALUE_BYTES, f"state '{key}'")
+        state = self._load()
+        state["data"][key] = value
+        self._write(state)
+
+    def delete_data(self, key: str) -> None:
+        storage.check_key(key)
+        state = self._load()
+        if key in state["data"]:
+            del state["data"][key]
+            self._write(state)
 
     def clear(self) -> None:
         if netnode.exist(self._NODE_NAME):
