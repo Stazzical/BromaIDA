@@ -69,6 +69,7 @@ _GROUPS: tuple[SettingsGroup, ...] = (
                 "binary's target platform, and compared to any previously "
                 "saved file hashes;\nif identical, BromaIDA will "
                 "skip importing types.",
+                renamed_from=("disable_broma_hash_check",),
             ),
             SettingDefinition(
                 "snapshot_before_import",
@@ -108,6 +109,7 @@ _GROUPS: tuple[SettingsGroup, ...] = (
                 "Ignore addresses that IDA has not marked as a function.\n"
                 "If enabled, BromaIDA will automatically skip applying the "
                 "binding and will not mark the address as a function.",
+                renamed_from=("skip_missing_function_prompts",),
             ),
             SettingDefinition(
                 "debug_info",

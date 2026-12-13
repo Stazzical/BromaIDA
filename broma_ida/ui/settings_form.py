@@ -121,7 +121,7 @@ BUTTON CANCEL Cancel
             if not usable:
                 self._pending["import_types"] = False
 
-        # only sync from self._pending upon pressing the 'OK' button
+        # only write changes from self._pending upon pressing the 'OK' button
         # lets the user abort their changes if they want to
         if fid == -2:
             dm = DataManager()
