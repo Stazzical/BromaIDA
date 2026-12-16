@@ -151,6 +151,18 @@ class DataManager:
         """Closes the DataManager instance."""
         self._ready, self._file, self._state = False, None, None    # type: ignore
 
+    @classmethod
+    def isolated(cls) -> "DataManager":
+        """
+        Creates an isolated instance of `DataManager`
+        detached from the singleton in the running process.
+        """
+        # bypasses the singleton __new__
+        inst = object.__new__(cls)
+        inst._ready, inst._file, inst._state, inst._target = False, None, None, None # type: ignore
+        inst.init(None)
+        return inst
+
     # ---- options ----
 
     def get_option(self, key: str) -> Any:
