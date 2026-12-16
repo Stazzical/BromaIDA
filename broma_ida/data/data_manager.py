@@ -163,6 +163,20 @@ class DataManager:
         inst.init(None)
         return inst
 
+    # added these properties cause _ready and _file are mutable
+    # but at least the _ at their start signals privacy :\
+    @property
+    def is_initialized(self) -> bool:
+        return self._ready
+
+    @property
+    def filepath(self) -> Path | None:
+        """
+        Path instance of the file used to initialize
+        DataManager, or None if in-memory/not initialized.
+        """
+        return self._file
+
     # ---- options ----
 
     def get_option(self, key: str) -> Any:
