@@ -74,6 +74,7 @@ class ClassGraph:
         # normalized_type -> [(stripped_leaf_type, is_by_value, is_from_function), ...]
         type_refs: dict[str, list[tuple[str, bool, bool]]] = field(default_factory=dict)
 
+
     def __init__(self, classes: dict[str, Class], platform: BROMA_PLATFORMS):
         self._classes = classes
         self._platform = platform

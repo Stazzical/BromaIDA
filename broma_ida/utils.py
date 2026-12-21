@@ -2,7 +2,7 @@ from dataclasses import dataclass, field
 from os import PathLike
 from pathlib import Path
 from re import sub, compile
-from typing import Final
+from typing import Final, Iterator
 
 from broma_ida.constants import CALLING_CONVENTIONS
 
@@ -239,6 +239,42 @@ class CppUtils:
         """
         *namespaces, bare = name.split("::")
         return namespaces, bare
+
+    @staticmethod
+    def split_scopes(name: str) -> list[str]:
+        """'a::b<c::d>::e' -> ['a', 'b<c::d>', 'e']. Splits on '::' outside <> and ()."""
+        parts = []
+        depth, start, i = 0, 0, 0
+
+        while i < len(name):
+            ch = name[i]
+
+            if ch in "<(":
+                depth += 1
+            elif ch in ">)":
+                depth -= 1
+            elif depth == 0 and name.startswith("::", i):
+                parts.append(name[start:i])
+                i += 2
+                start = i
+                continue
+
+            i += 1
+
+        parts.append(name[start:])
+        return parts
+
+    @staticmethod
+    def parent_scopes(name: str) -> Iterator[str]:
+        """'a::b::c' -> 'a::b', then 'a' (nearest parent first)."""
+        scopes = CppUtils.split_scopes(name)
+        for i in range(len(scopes) - 1, 0, -1):
+            yield "::".join(scopes[:i])
+
+    @staticmethod
+    def strip_template_args(segment: str) -> str:
+        """'allocator<int>' -> 'allocator'"""
+        return segment.split("<", 1)[0]
 
     @staticmethod
     def wrap_namespaces(namespaces: list[str], body: str, inline: bool = False) -> str:

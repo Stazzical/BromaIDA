@@ -165,6 +165,25 @@ class VerifyUtils:
 
         return None
 
+    @staticmethod
+    def stub_member_type_names(defs: STLTypeDefinitions) -> set[str]:
+        """Exact til names of the types used as members of the given stub structs."""
+        out: set[str] = set()
+
+        for stub in (defs.ptr.class_name, defs.value.class_name):
+            tif = get_type_info(stub)
+
+            udt = ida_udt_type_data_t()
+            if tif is None or not tif.get_udt_details(udt):
+                continue
+
+            for m in udt:
+                for nm in (m.type.get_type_name(), m.type.get_final_type_name()):
+                    if isinstance(nm, str):
+                        out.add(nm)
+
+        return out
+
 
 class BromaImporter:
     """Broma importer of all time using PyBroma now!"""
@@ -348,7 +367,7 @@ class BromaImporter:
             self.classes[broma_class.name] = broma_class
 
     def _load_broma_bindings(self) -> None:
-        """Gather the free functions' bindings from the Broma AST."""
+        """Gather the free-standing functions' bindings from the Broma Root."""
         for func in self._root.functions:
             # check for missing attribute was moved to
             # import_into_idb for logging purposes
@@ -466,27 +485,18 @@ class BromaImporter:
         if adopted:
             print(f"[-] BromaImporter: Restored {adopted} types that had lost their dirtree entry.")
 
-        unplaced = dirtree.place_types(self._type_folders())
-        if unplaced:
-            print(
-                f"[-] BromaImporter: {len(unplaced)} of the types were unable to be placed "
-                f"in the Local Types dirtree (e.g. {unplaced[0]})."
-            )
-
-        placed = adopted
-        # no snapshot: the import was skipped, nothing new to sweep
-        if self._types_before is not None:
-            swept = dirtree.sweep_new_types(self._types_before)
-            if swept:
-                print(f"[+] BromaImporter: Moved {swept} non-Broma types to '{dirtree.OTHER_FOLDER}'.")
-
-            # new types with a dirtree entry (adopted orphans are included here),
-            # minus the ones that were swept out into the "_other" folder
-            placed = len(dirtree.linked_type_names() - self._types_before) - swept
+        report = dirtree.organize(
+            class_folders=self._type_folders(),
+            declared=self._codegen.declared_types,
+            stl_primaries=VerifyUtils.stub_member_type_names(self._graph.stl_type_definitions),
+            before=self._types_before,
+        )
+        for line in dirtree.summarize(report):
+            print(line)
 
         self._types_before = None
         resolve_type_tinfo.cache_clear()
-        return placed
+        return report.moved
 
     @staticmethod
     def _verify_types_preimport(defs: STLTypeDefinitions) -> bool:
@@ -579,8 +589,8 @@ class BromaImporter:
             import_types = False
 
         if import_types:
-            # Hash check for bindings
-            # generate the header first and compute its digest for checking
+            # generate the header first and compute its digest,
+            # for checking to avoid redundant re-import
             types_file = self._codegen.write()
             types_digest = self._compute_types_digest(types_file, parser_name) # type: ignore
 
@@ -652,12 +662,7 @@ class BromaImporter:
                 )
 
             if self.has_types:
-                placed = self._post_import_types()
-                if placed:
-                    print(
-                        f"[+] BromaImporter: Placed {placed} new types in "
-                        f"the '{dirtree.ROOT_FOLDER}' dirtree folder."
-                    )
+                self._post_import_types()
 
         self._load_broma_bindings()
 
@@ -899,6 +904,7 @@ class BromaImporter:
                 bindings[0].ida_qualified_name
             )
 
+            # process writing a comment listing all merged binds
             func_cmt: str = get_func_cmt(ea_func, True) or ""
             func_names = ", ".join(
                 [binding.qualified_name for binding in bindings]
@@ -912,8 +918,8 @@ class BromaImporter:
                 if func_names == cmt_func_names:
                     continue
 
-                # we're gonna be setting it anyway
-                # so let's do it now to see if IDA's truncated it
+                # we're gonna be setting it anyway,
+                # so let's do it now to see if IDA would be truncating it
                 set_func_cmt(ea_func, f"Merged with: {func_names}", True)
 
                 new_cmt = (get_func_cmt(ea_func, True) or "").removeprefix("Merged with: ")
@@ -960,6 +966,7 @@ class BromaImporter:
             )
 
         # now do a pass on all linked bindings
+        # if a function has both a bind and link attribute, that's your fault
         total_linked = len(self.linked_bindings)
         resolved_linked = 0
         unmatched = ambiguous = 0
