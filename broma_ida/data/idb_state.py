@@ -13,6 +13,11 @@ def _migrate_1(raw: dict[str, Any]) -> dict[str, Any]:
     """Format 1: flat keys with '__format__' sitting beside them."""
     state = storage.fresh(FORMAT)
     state["data"] = {k: v for k, v in raw.items() if k != "__format__"}
+
+    # anything imported before v9 used the 2.208x headers
+    if "types.digest" in state["data"]:
+        state["data"].setdefault("import.mode", "gd-2.208x")
+
     return state
 
 

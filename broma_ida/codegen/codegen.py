@@ -27,6 +27,7 @@ class BromaCodegen:
     _binary: BinaryInfo
     _headers_path: Path
     _broma_path: Path
+    _gd_version: int
 
     _graph: ClassGraph
     _defined_classes: set[str]
@@ -63,7 +64,8 @@ class BromaCodegen:
         broma_classes: dict[str, Class],
         graph: ClassGraph,
         headers_path: Path,
-        broma_path: Path
+        broma_path: Path,
+        gd_version: int
     ):
         self._enums_count: int = 0
         self._header_classes_count: int = 0
@@ -73,6 +75,7 @@ class BromaCodegen:
         self._graph = graph
         self._headers_path = headers_path
         self._broma_path = broma_path
+        self._gd_version = gd_version
 
         self._output_path = DIRS.user_cache_path / "codegen"
         self._output_path.mkdir(parents=True, exist_ok=True)
@@ -104,7 +107,7 @@ class BromaCodegen:
             buffering = 10 * 1024 * 1024
         ) as f:
             # write custom macros
-            f.write(emit_macros(self._binary))
+            f.write(emit_macros(self._binary, self._gd_version))
 
             # Set up ready-made definitions for the header parser
             # _copy also populates _defined_classes from these files

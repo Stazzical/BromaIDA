@@ -6,15 +6,16 @@ __all__ = ["WaitBox"]
 
 
 class WaitBox:
-    def __init__(self, message: str, hide_cancel: bool = True):
-        """
-        Creates a wait box context manager.
+    """
+    Creates a wait box context manager.
 
-        Args:
-            message (str): The wait box message.
-            hide_cancel (bool, optional): Whether to hide the cancel button.
-                Defaults to True.
-        """
+    Args:
+        message (str): The wait box message.
+        hide_cancel (bool, optional): Whether to hide the cancel button.
+            Defaults to True.
+    """
+
+    def __init__(self, message: str, hide_cancel: bool = True):
         self.message = message
         self.hide_cancel = hide_cancel
 
@@ -34,9 +35,11 @@ class WaitBox:
         )
 
     def __exit__(
-            self, exc_type: BaseException | None,
-            exc_value: BaseException | None, traceback: TracebackType | None
-    ) -> None:
+        self,
+        exc_type: type[BaseException] | None,
+        exc_value: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> bool | None:
         """Hides the wait box."""
         hide_wait_box()
 
@@ -45,7 +48,8 @@ class WaitBox:
         Checks if the user cancelled the wait box.
 
         Returns:
-            int: 0 if not cancelled, 1 if cancelled and message is displayed,
-                2 if cancelled and no message is displayed
+            int: 0 if not cancelled,
+                1 if cancelled and message is displayed,
+                2 if cancelled and no message is displayed.
         """
         return user_cancelled()

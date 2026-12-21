@@ -4,6 +4,13 @@ from ida_kernwin import Form
 
 from broma_ida.metadata import __version__, PLUGIN_NAME, PLUGIN_DESCRIPTION
 
+from broma_ida.data.idb_state import IDBState
+
+from broma_ida.importer.modes import (
+    IMPORT_MODES,
+    DEFAULT_IMPORT_MODE
+)
+
 from broma_ida.ui.types.dynamic_form import DynamicForm
 from broma_ida.ui.settings_form import SettingsForm
 
@@ -24,6 +31,13 @@ class MainForm(DynamicForm):
         self.on_import_button = on_import_button
         self.on_export_button = on_export_button
 
+        self._modes = list(IMPORT_MODES)
+        mode_id = IDBState().get_data("import.mode", DEFAULT_IMPORT_MODE.id)
+        selected = next(
+            (i for i, m in enumerate(self._modes) if m.id == mode_id),
+            self._modes.index(DEFAULT_IMPORT_MODE)
+        )
+
         super().__init__(f"""STARTITEM 0
 BUTTON YES NONE
 BUTTON NO NONE
@@ -33,7 +47,9 @@ BUTTON CANCEL Cancel
 {{cMainLabel}}
 {{cPlatformLabel}}
 
-Select Mode:
+<Import Mode:{{cMode}}>
+
+Select Module:
 <##~Import:{{iImportButton}}><##~Export:{{iExportButton}}>
 
 <~Settings:{{iSettingsButton}}>
@@ -42,6 +58,10 @@ Select Mode:
                 f"{PLUGIN_NAME} v{__version__}.\n{PLUGIN_DESCRIPTION}"
             ),
             "cPlatformLabel": Form.StringLabel(binary_info),
+            "cMode": Form.DropdownListControl(
+                items=[m.label for m in self._modes],
+                readonly=True, selval=selected
+            ),
             "iImportButton": Form.ButtonInput(self.onImportButton),
             "iExportButton": Form.ButtonInput(self.onExportButton),
             "iSettingsButton": Form.ButtonInput(
@@ -63,3 +83,12 @@ Select Mode:
 
     def onSettingsButton(self, code: int = 0):
         SettingsForm().show()
+
+    def onFormChange(self, fid: int) -> int:
+        super().onFormChange(fid)
+
+        if fid == self.cMode.id: # type: ignore
+            index: int = self.GetControlValue(self.cMode)  # type: ignore
+            IDBState().set_data("import.mode", self._modes[index].id)
+
+        return 1

@@ -6,13 +6,17 @@ __all__ = ["TempJumpToAddress"]
 
 
 class TempJumpToAddress:
-    def __init__(self, ea: int) -> None:
-        """
-        Temporary jump to address in IDA View.
+    """
+    Temporarily jump to a given address in IDA View.
 
-        Args:
-            ea (int): The address to jump to.
-        """
+    Args:
+        ea (int): The address to jump to.
+    """
+
+    ea: int
+    cur_ea: int
+
+    def __init__(self, ea: int) -> None:
         self.ea = ea
         self.cur_ea = get_screen_ea()
 
@@ -21,8 +25,10 @@ class TempJumpToAddress:
         ida_jumpto(self.ea)
 
     def __exit__(
-            self, exc_type: BaseException | None,
-            exc_value: BaseException | None, traceback: TracebackType | None
-    ) -> None:
+        self,
+        exc_type: type[BaseException] | None,
+        exc_value: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> bool | None:
         """Jumps back to initial address."""
         ida_jumpto(self.cur_ea)

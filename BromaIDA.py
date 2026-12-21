@@ -27,7 +27,10 @@ from broma_ida.ida.env import (
     stop, get_binary_info, take_snapshot,
     UnsupportedBinaryError, ENV_IDA_VERSION
 )
-from broma_ida.broma.importer import BromaImporter
+
+from broma_ida.importer.importer import ImportFailed, BromaImporter
+from broma_ida.importer.handler import ImportCancelled
+from broma_ida.importer.modes import DEFAULT_IMPORT_MODE
 from broma_ida.broma.exporter import BromaExporter
 
 from broma_ida.data.data_manager import DataManager
@@ -37,6 +40,7 @@ from broma_ida.ui.simple_popup import SimplePopup
 from broma_ida.ui.main_form import MainForm
 from broma_ida.ui.wait_box import WaitBox
 from broma_ida.ui.ask_popup import AskPopup
+from broma_ida.ui.import_handler import IDAImportHandler
 
 from pybroma import __version__ as pybroma_version
 
@@ -161,10 +165,15 @@ def on_import(form: MainForm, code: int = 0):
             SimplePopup("Please select a valid .bro file!", "OK").show()
             stop()
 
+        # bundled headers folder next to the plugin entry
         headers_path = Path(__file__).resolve().parent / "broma_ida" / "headers"
         entry_path = Path(entry)
 
-        broma_importer = BromaImporter(binfo, headers_path, entry_path)
+        broma_importer = BromaImporter(
+            binfo, headers_path, entry_path,
+            mode=IDBState().get_data("import.mode", DEFAULT_IMPORT_MODE.id),
+            handler=IDAImportHandler(DataManager()),
+        )
 
         if not ensure_snapshot(binfo, entry_path.name):
             print("[-] BromaIDA: Import cancelled.")
@@ -174,7 +183,7 @@ def on_import(form: MainForm, code: int = 0):
         state = IDBState()
         state.set_data("import.count", state.get_data("import.count", 0) + 1)
 
-        broma_importer.parse_bromas()
+        broma_importer.parse_broma()
         broma_importer.import_into_idb()
 
         # TODO: make this more verbose with proper post-action reports
@@ -185,6 +194,10 @@ def on_import(form: MainForm, code: int = 0):
             "from Broma files.",
             "OK"
         ).show()
+    except ImportFailed as e:
+        print(f"[!] BromaIDA: Import failed: {e}")
+    except ImportCancelled:
+        print("[-] BromaIDA: Import cancelled by user.")
     finally:
         DataManager().close()
 

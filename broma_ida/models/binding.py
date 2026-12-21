@@ -233,7 +233,9 @@ class FunctionSignature:
 @dataclass
 class Binding(FunctionSignature):
     """FunctionSignature extended with an address for IDA-specific use."""
+
     address: int = -1
+    """RVA address of the function on the binary."""
 
     @classmethod
     def from_field(
