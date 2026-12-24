@@ -118,15 +118,14 @@ def dump(state: dict[str, Any], indent: int | None = None) -> str:
 
 
 def check_format(
-        raw: dict[str, Any], currentfmt: int, targetfmt: int,
-        migrations: dict[int, Callable[[dict[str, Any]], dict[str, Any]]],
-        name: str
-    ) -> dict[str, Any]:
+    raw: dict[str, Any], currentfmt: int, targetfmt: int,
+    migrations: dict[int, Callable[[dict[str, Any]], dict[str, Any]]],
+    name: str
+) -> dict[str, Any]:
     """
     Checks if the format version is different between
     `raw`'s number and the target. Will automatically
-    use `migrations` to migrate the format to target
-    version.
+    use `migrations` to migrate the format to target version.
 
     Args:
         raw (dict[str, Any]): Raw data.
@@ -145,7 +144,6 @@ def check_format(
         raise UnusableDataError(f"{name} with format {currentfmt} is newer than current format {targetfmt}")
 
     if currentfmt < targetfmt:
-        print(f"[!] BromaIDA: Migrating '{name}' to new format version...")
         while currentfmt < targetfmt:
             migrate = migrations.get(currentfmt)
             if migrate is None:

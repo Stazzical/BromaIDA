@@ -374,6 +374,8 @@ class DataManager:
             _warn(f"{file.name} is corrupted; moved to {bad.name}, starting fresh")
             return storage.fresh(FORMAT)
 
+        if fmt < FORMAT:
+            print(f"[-] BromaIDA.DataManager: Migrating '{file.name}' to new format version...")
         raw = storage.check_format(raw, fmt, FORMAT, _MIGRATIONS, file.name)
         return cls._sanitized(raw)
 

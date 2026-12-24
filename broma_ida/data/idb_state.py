@@ -53,6 +53,8 @@ class IDBState:
             _warn("data is unreadable; starting from empty state")
             return storage.fresh(FORMAT)
 
+        if fmt < FORMAT:
+            print("[!] BromaIDA.IDBState: Migrating 'IDB state' to new format version...")
         # will run any format upgrades if needed
         state = storage.check_format(raw, fmt, FORMAT, _MIGRATIONS, "IDB state")
         if not isinstance(state.get("data"), dict) or not isinstance(state.get("options"), dict):
