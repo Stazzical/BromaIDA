@@ -210,7 +210,6 @@ class BromaImporter:
 
             self.classes[broma_class.name] = broma_class
 
-
     def parse_broma(self) -> None:
         """
         Parses the Broma files as classes and bindings,
@@ -264,7 +263,10 @@ class BromaImporter:
 
         self._handler.begin()
         if import_types:
-            if self._verify_types_preimport():
+            if problems := self._types_input_problems():
+                self._handler.warn(problems)
+                self.has_types = verify.types_present(self._graph)
+            elif self._verify_types_preimport():
                 type_prompt = self._handler.confirm_types_import()
 
                 if type_prompt == "skip":
@@ -491,6 +493,7 @@ class BromaImporter:
         # [debug] mismatch reasons from SignatureApplier
         if debug:
             applier.print_mismatches()
+            applier.print_shapes()
 
         # --- report stuff ---
         matched = applier.checked - applier.applied - applier.failed
@@ -748,6 +751,46 @@ class BromaImporter:
             folders[name] = f"{dirtree.ROOT_FOLDER}/{key}"
 
         return folders
+
+    def _types_input_problems(self) -> str:
+        """
+        Problems in the Broma input that are certain to break the types import.
+        Prints all of them and returns the popup text, empty if there are none.
+        """
+        unknown = self._graph.unresolved_bases(self._codegen.declared_types)
+        conflicts = self._graph.issues.return_conflicts
+        if not unknown and not conflicts:
+            return ""
+
+        def users(names: list[str]) -> str:
+            more = f" (+{len(names) - 3} more)" if len(names) > 3 else ""
+            return ", ".join(names[:3]) + more
+
+        unknown_lines = [f"{b}  <-  {users(u)}" for b, u in unknown.items()]
+        conflict_lines = [
+            f"{cls}::{own.name}({own.get_args_str(include_arg_names=False)}) returns "
+            f"'{own.ret.type}', but {base.class_name} declares '{base.ret.type}'"
+            for cls, own, base in conflicts
+        ]
+
+        for line in unknown_lines:
+            print(f"[!] BromaImporter: Unknown base class: {line}")
+        for line in conflict_lines:
+            print(f"[!] BromaImporter: Conflicting virtual return type: {line}")
+
+        def section(title: str, lines: list[str]) -> str:
+            if not lines:
+                return ""
+            more = f"\n  ... and {len(lines) - 5} more" if len(lines) > 5 else ""
+            return f"{title}\n  " + "\n  ".join(lines[:5]) + more + "\n\n"
+
+        return (
+            "Types import was skipped because the input can't produce valid types.\n\n"
+            + section("Base classes not defined in the Broma files or bundled headers (<- inherited by):", unknown_lines)
+            + section("Virtual overrides with a conflicting return type:", conflict_lines)
+            + "Define the missing classes in the bundled headers or fix the Broma\n"
+            "declarations, then import again. The full list is in the log output window."
+        )
 
     def _pre_import_types(self) -> None:
         """Pre-import types hook"""

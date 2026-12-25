@@ -13,8 +13,10 @@ class HeaderMode(Enum):
 
 @dataclass(frozen=True, slots=True)
 class Declared:
-    kind: str       # class, struct, union, enum, typedef, using
-    origin: str     # header file stem, e.g. "cocos2d", "fmod", "Enums"
+    kind: str
+    """class, struct, union, enum, typedef, using"""
+    origin: str
+    """Header file stem, e.g. 'cocos2d', 'fmod', 'Enums'"""
 
 
 @dataclass(slots=True)
@@ -79,6 +81,7 @@ def _enums_only(lines: list[str]) -> list[str]:
     out: list[str] = []
     macro_depth = enum_depth = 0
     in_enum = False
+
     for line in lines:
         stripped = line.lstrip()
         if stripped.startswith(("#if", "#ifdef", "#ifndef")):
@@ -87,8 +90,11 @@ def _enums_only(lines: list[str]) -> list[str]:
         if stripped.startswith("#endif"):
             macro_depth -= 1
             continue
+
+        # ignore enums inside ifdef macro blocks
         if macro_depth or stripped.startswith("#"):
             continue
+
         if not in_enum:
             if not stripped.startswith("enum class "):
                 continue
@@ -99,6 +105,7 @@ def _enums_only(lines: list[str]) -> list[str]:
         if enum_depth == 0 and ";" in line:
             in_enum = False
             out.append("\n")
+
     return out
 
 
@@ -116,8 +123,8 @@ def scan_declarations(lines: list[str]) -> dict[str, str]:
     text = re.sub(r"//[^\n]*", "", text)
 
     found: dict[str, str] = {}
-    # (kind, name, depth its body opens at)
     scopes: list[tuple[str, str, int]] = []
+    """(kind, name, depth its body opens at)"""
     pending_ns: str | None = None
     depth = 0
 

@@ -22,6 +22,10 @@ class BromaCodegen:
     """Header file writer codegen for BromaIDA."""
 
     declared_types: dict[str, str] = {}
+    """
+    Names of any class types not declared from Broma.
+    name of class type -> source header file origin
+    """
 
     _classes: dict[str, Class]
     _binary: BinaryInfo

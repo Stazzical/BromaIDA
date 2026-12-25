@@ -28,7 +28,9 @@ class FunctionSignature:
     Empty for free functions.
     """
     ret: RetType = field(default_factory=lambda: RetType(""))
+    """Return type"""
     parameters: list[ArgType] = field(default_factory=list)
+    """Function arguments. Does not include variadic ellipsis."""
     is_virtual: bool = False
     is_static: bool = False
     is_const: bool = False
@@ -203,20 +205,23 @@ class FunctionSignature:
 
         return ", ".join(parts)
 
+    def _comparison_key(self) -> tuple:
+        return (
+            self.class_name,
+            self.name,
+            tuple(p.type for p in self.parameters),
+            self.is_const,
+            self.is_variadic,
+        )
+
     def __eq__(self, other: object) -> bool:
-        if isinstance(other, FunctionSignature):
-            return (
-                self.name == other.name
-                and self.parameters == other.parameters
-            )
+        if type(other) is type(self):
+            return self._comparison_key() == other._comparison_key()
 
         return NotImplemented
 
     def __hash__(self) -> int:
-        return hash((
-            self.name,
-            tuple(p.type for p in self.parameters)
-        ))
+        return hash(self._comparison_key())
 
     def __str__(self) -> str:
         # this does NOT use qualified_name,

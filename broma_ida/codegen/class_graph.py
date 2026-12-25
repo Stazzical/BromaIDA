@@ -1,10 +1,12 @@
 from collections import Counter
 from dataclasses import dataclass, field
 from functools import cached_property
+from typing import Container
 
 from pybroma import Class
 
 from broma_ida.constants import BROMA_PLATFORMS
+from broma_ida.models.argtype import RetType
 from broma_ida.models.binding import FunctionSignature
 from broma_ida.utils import CppUtils, STLUtils
 
@@ -17,6 +19,8 @@ class GraphIssues:
     """Chain of cyclic class dependencies: ["A", "B", "C", "A"]"""
     redeclared: list[tuple[str, str]] = field(default_factory=list)
     """(qualified function name, Broma source file as given by pybroma)"""
+    return_conflicts: list[tuple[str, FunctionSignature, FunctionSignature]] = field(default_factory=list)
+    """(class, own virtual, base virtual): same parameters, but a return type C++ doesn't allow."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -78,15 +82,19 @@ class ClassGraph:
         """All relevant info of a Broma class for ClassGraph."""
 
         name: str
+        """Name of the class."""
 
         # list instead of set to keep the order for imports
         own_virtuals: list[FunctionSignature] = field(default_factory=list)
+        """All of the class's own virtuals."""
 
         inherited_virtuals: set[FunctionSignature] = field(default_factory=set)
+        """Virtual functions inherited from superclasses"""
         inherited_virtuals_by_name: dict[str, set[FunctionSignature]] = field(default_factory=dict)
+        """Overriden virtuals in the inheritence chain keyed by function name"""
 
-        # normalized_type -> [(stripped_leaf_type, is_by_value, is_from_function), ...]
         type_refs: dict[str, list[tuple[str, bool, bool]]] = field(default_factory=dict)
+        """normalized_type -> [(stripped_leaf_type, is_by_value, is_from_function), ...]"""
 
 
     def __init__(self, classes: dict[str, Class], platform: BROMA_PLATFORMS):
@@ -125,6 +133,16 @@ class ClassGraph:
         # the loop above
         for name in classes:
             self._info[name].inherited_virtuals = self.get_inherited_virtuals(name)
+
+        for name, info in self._info.items():
+            for own_sig in info.own_virtuals:
+                for base_sig in info.inherited_virtuals_by_name.get(own_sig.name, ()):
+                    # equality is name + parameters, so this is a true override
+                    if (
+                        base_sig == own_sig
+                        and self._returns_conflict(own_sig.ret, base_sig.ret)
+                    ):
+                        self.issues.return_conflicts.append((name, own_sig, base_sig))
 
         self._emit_order()
 
@@ -443,6 +461,68 @@ class ClassGraph:
             for name in self._classes
             for own_sig, conflicts in self.get_broken_overrides(name)
         ]
+
+    def unresolved_bases(self, declared: Container[str]) -> dict[str, list[str]]:
+        """
+        Base classes that are neither Broma classes nor declared by the
+        bundled headers, mapped to the Broma classes inheriting them.
+
+        Args:
+            declared (Container[str]): Names of classes
+                declared inside the bundled headers.
+        """
+        missing: dict[str, list[str]] = {}
+        for name, bases in self._bases.items():
+            for base in bases:
+                if base not in self._classes and base not in declared:
+                    missing.setdefault(base, []).append(name)
+        return missing
+
+    def _returns_conflict(self, own: RetType, base: RetType) -> bool:
+        """True if `own` can't override a virtual returning `base`."""
+        if own.is_unknown or base.is_unknown or own == base:
+            return False
+
+        # only a single pointer or reference may differ (covariance),
+        # and the override may not add const
+        ptr = own.stl_node.ptr
+        if ptr != base.stl_node.ptr or ptr not in ("*", "&") \
+                or (own.is_const and not base.is_const):
+            return True
+
+        if own.stripped_type == base.stripped_type:
+            return False
+
+        return self._inherits_from(own.stripped_type, base.stripped_type) is False
+
+    def _inherits_from(self, class_name: str, base_name: str) -> bool | None:
+        """
+        Check whether a class inherits from another, as needed to validate
+        covariant return types.
+
+        Returns:
+            bool | None: True if it does, False if it doesn't,
+                or None if its inheritance chain extends
+                beyond the available Broma classes.
+        """
+        if class_name not in self._classes:
+            return None
+
+        pending, seen, leaves_broma = list(self._bases[class_name]), set(), False
+        while pending:
+            base = pending.pop()
+            if base in seen:
+                continue
+            seen.add(base)
+
+            if base == base_name:
+                return True
+            if base in self._classes:
+                pending.extend(self._bases[base])
+            else:
+                leaves_broma = True
+
+        return None if leaves_broma else False
 
     def _get_hard_deps(self, class_name: str) -> list[str] | None:
         """

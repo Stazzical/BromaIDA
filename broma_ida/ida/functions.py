@@ -183,9 +183,12 @@ class _Proto:
 class ClassShapes:
     """Reduces IDA types to the `ClassShape` the ABI rules work with."""
 
+    _verdicts: dict[str, tuple[str | None, bool]]
+    """class name -> (why it's non-trivial or None, whether IDA flags C++ features)"""
+
     def __init__(self, known_nontrivials: Iterable[str] = ()) -> None:
         self._known = frozenset(known_nontrivials)
-        self._nontrivial_cache: dict[str, bool] = {}
+        self._verdicts: dict[str, tuple[str | None, bool]] = {}
 
     def by_value(self, arg, tif: ida_tinfo_t | None) -> ClassShape | None:
         """
@@ -209,43 +212,68 @@ class ClassShapes:
             hfa=size > 16 and self._is_hfa(tif),
         )
 
+    def describe(self) -> list[str]:
+        """How every by-value class examined so far was classified, and why."""
+        lines: list[str] = []
+
+        for name, (reason, cppobj) in sorted(self._verdicts.items()):
+            if reason is not None:
+                lines.append(f"{name}: non-trivial ({reason})")
+            elif cppobj:
+                # this can be sometimes useful to help hardcode nontrivials
+                lines.append(
+                    f"{name}: trivial, but IDA flags C++ features "
+                    "(user constructor, copy constructor or destructor): "
+                    "candidate for _nontrivials?"
+                )
+            else:
+                lines.append(f"{name}: trivial")
+
+        return lines
+
     def _is_nontrivial(self, tif: ida_tinfo_t) -> bool:
         """Aggregates that always travel through memory, regardless of size."""
         if tif is None or not tif.is_udt() or tif.is_forward_decl():
             return False
 
         key = tif.get_type_name()
-        if isinstance(key, str) and key in self._nontrivial_cache:
-            return self._nontrivial_cache[key]
+        if isinstance(key, str) and key in self._verdicts:
+            return self._verdicts[key][0] is not None
 
-        result = self._check_nontrivial(tif)
+        verdict = self._check_nontrivial(tif)
         if isinstance(key, str):
-            self._nontrivial_cache[key] = result
-        return result
+            self._verdicts[key] = verdict
+        return verdict[0] is not None
 
-    def _check_nontrivial(self, tif: ida_tinfo_t) -> bool:
+    def _check_nontrivial(self, tif: ida_tinfo_t) -> tuple[str | None, bool]:
+        """(why it's non-trivial or None, whether IDA flags the class as having C++ features)"""
         names = {n for n in (tif.get_type_name(), tif.get_final_type_name()) if isinstance(n, str)}
 
-        # STL types are non-trivial
-        if any(n.startswith("std::") or n in self._known for n in names):
-            return True
+        # (most) STL types are non-trivial
+        # TODO: account for trivial STL types
+        if any(n.startswith("std::") for n in names):
+            return "STL type", False
+        if any(n in self._known for n in names):
+            return "in the known non-trivial set", False
 
         udt = ida_udt_type_data_t()
         if not tif.get_udt_details(udt):
-            return False
+            return None, False
 
+        cppobj = udt.is_cppobj()
         for member in udt:
             if member.is_vftable():
-                return True
+                return "has its own vftable", cppobj
 
             mt = member.type
             while mt.is_array():
                 mt = mt.get_array_element()
 
             if mt.is_udt() and self._is_nontrivial(mt):
-                return True
+                what = "base class" if member.is_baseclass() else f"member '{member.name}'"
+                return f"{what} {mt.get_type_name()} is non-trivial", cppobj
 
-        return False
+        return None, cppobj
 
     def _is_hfa(self, tif: ida_tinfo_t) -> bool:
         """Homogeneous float aggregate: 1 to 4 scalar floats, all the same size."""
@@ -353,6 +381,12 @@ class SignatureApplier:
             print("[-] DEBUG SignatureApplier: Mismatched functions report:")
             # this would explode in the logs if you set limit to None
             print("\n".join(self.mismatches.lines()))
+
+    def print_shapes(self) -> None:
+        """Print how by-value classes were classified. Debug-only."""
+        if lines := self._shapes.describe():
+            print("[-] DEBUG SignatureApplier: By-value class shapes:")
+            print("\n".join(f"    {line}" for line in lines))
 
     @staticmethod
     def derived_flags(binding) -> int:
