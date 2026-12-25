@@ -1,16 +1,28 @@
-from functools import cached_property
+from collections import Counter
 from dataclasses import dataclass, field
+from functools import cached_property
 
 from pybroma import Class
 
-from broma_ida.data.data_manager import DataManager
-from broma_ida.models.binding import FunctionSignature
 from broma_ida.constants import BROMA_PLATFORMS
+from broma_ida.models.binding import FunctionSignature
 from broma_ida.utils import CppUtils, STLUtils
+
+
+@dataclass(slots=True)
+class GraphIssues:
+    """Problems found while building a ClassGraph, for the caller to report."""
+
+    cycles: list[list[str]] = field(default_factory=list)
+    """Chain of cyclic class dependencies: ["A", "B", "C", "A"]"""
+    redeclared: list[tuple[str, str]] = field(default_factory=list)
+    """(qualified function name, Broma source file as given by pybroma)"""
 
 
 @dataclass(frozen=True, slots=True)
 class STLMember:
+    """Member of an STL stub definition."""
+
     type: str
     name: str
 
@@ -59,10 +71,12 @@ class ClassGraph:
     _namespace_only: set[str]
 
     class_order: list[str]
+    issues: GraphIssues
 
     @dataclass
     class _ClassInfo:
         """All relevant info of a Broma class for ClassGraph."""
+
         name: str
 
         # list instead of set to keep the order for imports
@@ -84,7 +98,9 @@ class ClassGraph:
             name: list(cls.superclasses_for(platform))
             for name, cls in classes.items()
         }
+
         self.class_order = []
+        self.issues = GraphIssues()
         namespace_prefixes: set[str] = set()
 
         for name, cls in classes.items():
@@ -111,10 +127,6 @@ class ClassGraph:
             self._info[name].inherited_virtuals = self.get_inherited_virtuals(name)
 
         self._emit_order()
-
-        DataManager().refresh()
-        if DataManager().get_option("debug_info"):
-            self._diagnose_broken_overrides()
 
     def _build_class_info(
         self,
@@ -158,10 +170,7 @@ class ClassGraph:
                 ff_sig = FunctionSignature.from_field(name, ff, self._platform)
 
                 if ff_sig in seen_sigs:
-                    print(
-                        f"[!] ClassGraph: Function '{ff_sig.qualified_name}' "
-                        f"was redeclared with identical signature in {cls.source}!"
-                    )
+                    self.issues.redeclared.append((ff_sig.qualified_name, cls.source))
 
                 seen_sigs.add(ff_sig)
 
@@ -404,20 +413,36 @@ class ClassGraph:
 
         return broken
 
-    def _diagnose_broken_overrides(self) -> None:
+    @cached_property
+    def _dependent_counts(self) -> Counter[str]:
+        """How many classes hard-depend on each class (inherit it or embed it by value)."""
+        counts: Counter[str] = Counter()
+        for name in self.class_order:
+            counts.update(self._get_hard_deps(name) or ())
+        return counts
+
+    def sentinels(self, k: int = 8) -> list[str]:
         """
-        Scans every class for virtuals that look like
-        intended overrides (same name as a base virtual) but don't
-        signature-match, and prints them.
-        Ran on __init__ when `debug_info` is set to True.
+        The `k` Broma classes that the most other classes hard-depend on.
+        If one of these is broken in the IDB, a lot of others are too,
+        which makes them cheap canaries for the type import as a whole.
+        Deterministic: ties are broken by name.
         """
-        for class_name in self._classes:
-            for own_sig, conflicts in self.get_broken_overrides(class_name):
-                conflict_list = ", ".join(str(c) for c in conflicts)
-                print(
-                    f"[-] DEBUG ClassGraph: Overriden virtual '{own_sig}' in class '{class_name}' "
-                    f"does not match superclass signature(s): {conflict_list}"
-                )
+        candidates = (
+            n for n in self._dependent_counts
+            if n in self._classes and not self.is_namespace_only(n)
+        )
+        return sorted(candidates, key=lambda n: (-self._dependent_counts[n], n))[:k]
+
+    def broken_overrides(
+        self
+    ) -> list[tuple[str, FunctionSignature, set[FunctionSignature]]]:
+        """(class name, own signature, conflicting base signatures) for every suspicious override."""
+        return [
+            (name, own_sig, conflicts)
+            for name in self._classes
+            for own_sig, conflicts in self.get_broken_overrides(name)
+        ]
 
     def _get_hard_deps(self, class_name: str) -> list[str] | None:
         """
@@ -458,17 +483,14 @@ class ClassGraph:
         and member types for correct order of definition.
         """
         visited: set[str] = set()
-        visiting: set[str] = set()
+        stack: list[str] = []
 
-        def visit(name: str, predecessor: str = ""):
+        def visit(name: str) -> None:
             if name in visited:
                 return
 
-            if name in visiting:
-                print(
-                    "[!] ClassGraph: Cyclic dependency detected between "
-                    f"'{predecessor}' and '{name}'!"
-                )
+            if name in stack:
+                self.issues.cycles.append(stack[stack.index(name):] + [name])
                 return
 
             # bare namespace names and header-defined classes (cocos2d.hpp etc.) aren't Broma classes,
@@ -478,12 +500,11 @@ class ClassGraph:
                 visited.add(name)
                 return
 
-            visiting.add(name)
-
+            stack.append(name)
             for dep in hard_deps:
-                visit(dep, name)
+                visit(dep)
+            stack.pop()
 
-            visiting.remove(name)
             visited.add(name)
             self.class_order.append(name)
 

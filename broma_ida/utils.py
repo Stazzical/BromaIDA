@@ -1,3 +1,4 @@
+from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from os import PathLike
 from pathlib import Path
@@ -71,6 +72,38 @@ def source_key(
         rel = rel.with_suffix("")
 
     return rel.as_posix()
+
+
+class Tally:
+    """Counts events by reason and keeps the first few examples of each."""
+
+    counts: Counter[str]
+    examples: dict[str, list[str]]
+
+    def __init__(self) -> None:
+        self.counts: Counter[str] = Counter()
+        self.examples: dict[str, list[str]] = defaultdict(list)
+
+    def add(self, reason: str, example: str | None = None, n: int = 1) -> None:
+        self.counts[reason] += n
+        if example is not None:
+            self.examples[reason].append(example)
+
+    @property
+    def total(self) -> int:
+        return self.counts.total()
+
+    def lines(self, limit: int | None = 3) -> list[str]:
+        """Emit all events. `limit` set to None will emit everything."""
+        width = max(5, len(str(max(self.counts.values(), default=0))))
+        out = []
+        for reason, count in self.counts.most_common():
+            out.append(f"    {count:>{width}} x {reason}")
+            shown = self.examples[reason][:limit]
+            out.extend(f"          {ex}" for ex in shown)
+            if limit is not None and len(self.examples[reason]) > limit:
+                out.append(f"          ... {len(self.examples[reason]) - limit} more")
+        return out
 
 
 class CppUtils:
@@ -273,7 +306,7 @@ class CppUtils:
 
     @staticmethod
     def strip_template_args(segment: str) -> str:
-        """'allocator<int>' -> 'allocator'"""
+        """`allocator<int>` -> `allocator`"""
         return segment.split("<", 1)[0]
 
     @staticmethod
@@ -425,9 +458,9 @@ class STLUtils:
     def expand_stl_type(stl_t: str) -> str:
         """
         Expands an STL type.
+
         Example:
-        "std::map<int, int>"
-        into
+        "std::map<int, int>" ->
         "std::map<int, int, std::less<int>, std::allocator<std::pair<const int, int>>>"
 
         Args:

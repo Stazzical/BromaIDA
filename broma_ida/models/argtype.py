@@ -1,4 +1,5 @@
 from dataclasses import dataclass, field
+from functools import cached_property
 import re
 
 from broma_ida.constants import CPP_TYPE_QUALIFIERS, CPP_TYPE_SPECIFIERS, CPP_PRIMITIVES
@@ -16,13 +17,12 @@ _ONLY_DECOR_RE = re.compile(r"\b(?:const|volatile)\b|[*&\s]")
 
 @dataclass
 class ArgType:
-    """A function argument type."""
 
     type: str
+    """Normalized C++ type of this argument."""
     name: str = ""
+    """Name of the argument."""
     reg: str = ""
-
-    expanded_type: str = field(init=False)
 
     _node: "STLNode" = field(init=False, repr=False, compare=False)
 
@@ -31,12 +31,12 @@ class ArgType:
         # canonical parsed representation of this type's decoration
         self._node = STLUtils.split_stl_type(self.type)
 
-        if "std::" in self.type:
-            self.expanded_type = CppUtils.format_ptr(
-                STLUtils.expand_stl_type(self.type)
-            )
-        else:
-            self.expanded_type = self.type
+    @cached_property
+    def expanded_type(self) -> str:
+        """`type` with the STL templates expanded."""
+        if "std::" not in self.type:
+            return self.type
+        return CppUtils.format_ptr(STLUtils.expand_stl_type(self.type))
 
     @classmethod
     def for_this(cls, class_name: str) -> "ArgType":

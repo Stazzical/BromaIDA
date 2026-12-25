@@ -25,16 +25,31 @@ class RenamePlan:
     in the order they were added.
     """
 
+    renamed: int
+    """Count of successful renames (suffixed renames not counted)"""
+    unchanged: int
+    """Count of renames found already present in the IDB (both plain and suffixed)"""
+    kept: int
+    """Count of names chosen to be kept"""
+    blocked: int
+    """Count of renames conflicting with a present name"""
+    suffixed: int
+    """Count of renames with a numbered suffix"""
+
     def __init__(self, handler: ImportHandler):
         self._handler = handler
+
         self._bound: dict[int, str] = {}
         self._pending: dict[int, _Pending] = {}
+
+        self.renamed = self.unchanged = self.kept = self.blocked = self.suffixed = 0
 
     def add(self, ea: int, ida_name: str, name: str) -> None:
         self._bound[ea] = name
 
         # already named for this binding, overload suffix is fine
         if ida_name == name or sub(r"_[0-9]+$", "", ida_name) == name:
+            self.unchanged += 1
             return
 
         self._pending[ea] = _Pending(ea, ida_name, name)
@@ -50,11 +65,13 @@ class RenamePlan:
             if conflicts else set()
         )
 
+        before = len(self._pending)
         # whatever the user chose to keep is not renamed
         self._pending = {
             ea: p for ea, p in self._pending.items()
             if is_generic_name(p.ida_name) or ea in overwrite
         }
+        self.kept = before - len(self._pending)
 
         for p in list(self._pending.values()):
             self._apply(p)
@@ -67,11 +84,18 @@ class RenamePlan:
             return
         p.state = "active"
 
-        if self._free_name(p) and not rename_function(p.ea, p.name):
+        if not self._free_name(p):
+            # name held by another address
+            self.blocked += 1
+        elif (final := rename_function(p.ea, p.name)) is None:
             print(
                 f"[!] BromaImporter: Couldn't rename {hex(p.ea)} "
                 f"({p.ida_name}) to '{p.name}'!"
             )
+        elif final != p.name:
+            self.suffixed += 1
+        else:
+            self.renamed += 1
 
         p.state = "done"
 

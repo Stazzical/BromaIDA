@@ -236,13 +236,15 @@ class Binding(FunctionSignature):
 
     address: int = -1
     """RVA address of the function on the binary."""
+    source: str = ""
+    """Broma file of the declaration, relative to the entry file's folder."""
+    line: int = 0
+    """Line inside `source`, 0 if unknown."""
 
     @classmethod
     def from_field(
-        cls,
-        class_name: str,
-        f: FunctionBindField,
-        platform: BROMA_PLATFORMS
+        cls, class_name: str, f: FunctionBindField, platform: BROMA_PLATFORMS,
+        source: str = "", line: int = 0,
     ) -> "Binding":
         """
         Get a Binding class instance from the
@@ -252,16 +254,18 @@ class Binding(FunctionSignature):
             class_name (str)
             f (FunctionBindField)
             platform (BROMA_PLATFORMS)
+            source (str, optional)
+            line (int, optional)
 
         Returns
             Binding
         """
         data = cls._extract_common(f, platform)
         address = data.pop("_raw_addr")
-        return cls(class_name=class_name, address=address, **data)
+        return cls(class_name=class_name, address=address, source=source, line=line, **data)
 
     @classmethod
-    def from_freefunc(cls, f: Function, platform: BROMA_PLATFORMS) -> "Binding":
+    def from_freefunc(cls, f: Function, platform: BROMA_PLATFORMS, source: str = "") -> "Binding":
         """
         Get a Binding class instance of a free
         function from its Function instance.
@@ -269,18 +273,29 @@ class Binding(FunctionSignature):
         Args:
             f (Function)
             platform (BROMA_PLATFORMS)
+            source (str, optional)
 
         Returns
             Binding
         """
         data = cls._extract_common(f, platform)
         address = data.pop("_raw_addr")
-        return cls(class_name="", address=address, **data)
+        return cls(
+            class_name="", address=address,
+            source=source, line=getattr(f, "line", 0), **data
+        )
 
     @cached_property
     def has_address(self) -> bool:
         """True if the binding is not missing or inlined."""
         return self.address not in (-1, -2)
+
+    @property
+    def where(self) -> str:
+        """Broma location as `file:line`, `file`, or `?`."""
+        if not self.source:
+            return "?"
+        return f"{self.source}:{self.line}" if self.line else self.source
 
     @cached_property
     def short_info(self) -> str:

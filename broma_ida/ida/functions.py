@@ -1,4 +1,4 @@
-from collections import Counter, defaultdict
+from collections import defaultdict
 from dataclasses import dataclass
 from enum import IntEnum
 from re import compile, fullmatch
@@ -34,15 +34,15 @@ from ida_nalt import (
 )
 from idautils import Names
 
-from broma_ida.data.data_manager import DataManager
-from broma_ida.utils import CppUtils
+from broma_ida.utils import CppUtils, Tally
 from broma_ida.models.abi import ClassAbi, ClassShape
 from broma_ida.models.argtype import ArgType, RetType
 from broma_ida.ida.env import get_binary_info
 from broma_ida.ida.type_library import (
     resolve_type_tinfo, resolve_bare_type,
-    same_declared_type,
-    native_int_type, create_pointer
+    get_type_state, same_declared_type,
+    native_int_type, create_pointer,
+    TypeState
 )
 
 
@@ -158,6 +158,7 @@ class _Unresolved(Exception):
         who = f" '{name}'" if name else ""
         super().__init__(f"{kind}{who} of type '{type_name}'")
         self.kind = kind
+        self.bare = CppUtils.strip_crp(type_name)
 
 
 @dataclass
@@ -191,7 +192,7 @@ class ClassShapes:
         Shape of `arg` when used by value.
 
         Args:
-            arg (ArgType | RetType): The declared type.
+            arg (ArgType): The declared type.
             tif (tinfo_t | None): Its resolved type.
 
         Returns:
@@ -258,7 +259,10 @@ class ClassShapes:
     def _collect_floats(self, tif: ida_tinfo_t, out: list[int]) -> bool:
         """
         Appends the size of every scalar leaf to `out`.
-        False as soon as there is a non-float, a vtable or more than 4 leaves.
+
+        Returns:
+            bool: False as soon as there is a non-float,
+                a vtable, or more than 4 leaves.
         """
         if tif.is_array():
             count = tif.get_array_nelems()
@@ -294,10 +298,10 @@ class SignatureApplier:
     _shapes: ClassShapes
 
     checked: int = 0
-    applied: int = 0
-    failed: int = 0
-    reasons: Counter[str]
-    examples: dict[str, list[str]]
+    mismatches: Tally
+    """Reasons of mismatches between Broma and IDB."""
+    failures: Tally
+    """Errors occurred while applying type information to functions."""
 
     DERIVED_FTI = FTI_STATIC | FTI_VIRTUAL | FTI_CONST
     """Function flags that can be derived from Broma into IDA."""
@@ -305,9 +309,17 @@ class SignatureApplier:
     def __init__(self, known_nontrivials: Iterable[str] = ()) -> None:
         self._shapes = ClassShapes(known_nontrivials)
 
-        # counter is pretty cool, it has .most_common
-        self.reasons: Counter[str] = Counter()
-        self.examples: dict[str, list[str]] = defaultdict(list)
+        self.mismatches = Tally()
+        self.failures = Tally()
+
+    @property
+    def failed(self) -> int:
+        return self.failures.total
+
+    @property
+    def applied(self) -> int:
+        # every failure was a mismatch first
+        return self.mismatches.total - self.failures.total
 
     def ensure(self, ea: int, binding, context: str = "") -> bool:
         """
@@ -316,7 +328,7 @@ class SignatureApplier:
 
         Args:
             ea (int)
-            binding
+            binding (Binding)
             context (str, optional)
 
         Returns:
@@ -327,38 +339,20 @@ class SignatureApplier:
         if not reason:
             return True
 
-        label = reason.split(" (", 1)[0]
-        self.reasons[label] += 1
-        if len(self.examples[label]) < 3:
-            self.examples[label].append(f"{ea:#x} {binding.qualified_name}: {reason}")
+        extra = f", {context}" if context else ""
+        where = f"{ea:#x} {binding.qualified_name} ({binding.where}{extra})"
 
-        if self.apply(ea, binding):
-            self.applied += 1
-            return True
+        # reasons are written as 'label (detail)', so the label is what comes first
+        self.mismatches.add(reason.split(" (", 1)[0], f"{where}: {reason}")
 
-        self.failed += 1
-        where = f" ({context})" if context else ""
-        print(f"[!] SignatureApplier: Failed to fix signature for '{binding.qualified_name}'{where}!")
-        return False
+        return self.apply(ea, binding, where)
 
-    def print_summary(self) -> None:
-        matched = self.checked - self.applied - self.failed
-        print(
-            f"[+] SignatureApplier: {self.applied} applied, {matched} already matched, "
-            f"{self.failed} failed ({self.checked} checked)."
-        )
-
-        if self.reasons and DataManager().get_option("debug_info"):
-            top_item = self.reasons.most_common(1)
-            max_count_val = top_item[0][1] if top_item else 0
-            width = max(5, len(str(max_count_val)))
-
+    def print_mismatches(self) -> None:
+        """Print all reasons of mismatches and their examples. Debug-only."""
+        if self.mismatches.total:
             print("[-] DEBUG SignatureApplier: Mismatched functions report:")
-            for label, count in self.reasons.most_common():
-                # ':>' right-aligns the spaces based on `width`
-                print(f"    {count:>{width}} x {label}")
-                for example in self.examples[label]:
-                    print(f"          {example}")
+            # this would explode in the logs if you set limit to None
+            print("\n".join(self.mismatches.lines()))
 
     @staticmethod
     def derived_flags(binding) -> int:
@@ -390,7 +384,7 @@ class SignatureApplier:
         relevant to the current binary's platform.
 
         Args:
-            function (ida_typeinf.func_type_data_t | None):
+            function (func_type_data_t | None):
                 The function type info container from IDA.
             binding (Binding): The binding.
 
@@ -408,10 +402,10 @@ class SignatureApplier:
 
         return self._diff(function, proto)
 
-    def apply(self, ea: int, binding) -> bool:
+    def apply(self, ea: int, binding, where: str = "") -> bool:
         """
         Builds the complete function signature of `binding` and
-        applies it at `ea`.
+        applies it at `ea`. Failures are recorded in `self.failures`.
 
         Args:
             ea (int): The function's address.
@@ -421,14 +415,28 @@ class SignatureApplier:
         Returns:
             bool: True on success.
         """
+        where = where or f"{ea:#x} {binding.qualified_name}"
         existing = get_function_info(ea)
+
         try:
             proto = self._plan(binding, existing)
         except _Unresolved as e:
-            print(f"[!] SignatureApplier: couldn't resolve {e} for function at {ea:#x}!")
+            self.failures.add(
+                f"unresolved type '{e.bare}' ({self._why_unresolved(e.bare)})",
+                f"{where}: {e}"
+            )
             return False
 
-        return self._commit(ea, proto)
+        return self._commit(ea, proto, where)
+
+    @staticmethod
+    def _why_unresolved(bare: str) -> str:
+        """What the type library knows about a type that couldn't be used."""
+        return {
+            TypeState.MISSING: "not defined anywhere",
+            TypeState.FORWARD: "only forward-declared",
+            TypeState.BROKEN: "broken",
+        }.get(get_type_state(bare), "unusable")
 
     @staticmethod
     def _resolve(arg, kind: str, name: str = "") -> ida_tinfo_t:
@@ -440,7 +448,7 @@ class SignatureApplier:
     def _wire_param(self, arg, class_abi: ClassAbi) -> _ProtoArg:
         """
         The parameter as IDA's prototype has to spell it.
-        Class that the platform passes by pointer to a
+        Classes that the platform passes by pointer to a
         caller-made copy become `T *` marked FAI_STRUCT,
         the same convention as the `__return_ptr` argument.
         """
@@ -590,7 +598,8 @@ class SignatureApplier:
 
         return None
 
-    def _commit(self, ea: int, proto: _Proto) -> bool:
+    def _commit(self, ea: int, proto: _Proto, where: str) -> bool:
+        """Apply the built `_Proto`'s type information at `ea` in the IDB."""
         function_data = ida_func_type_data_t()
         function_data.flags |= proto.flags
         function_data.set_cc(proto.cc)
@@ -606,14 +615,18 @@ class SignatureApplier:
 
         func_tinfo = ida_tinfo_t()
         if not func_tinfo.create_func(function_data):
-            print(
-                f"[!] SignatureApplier: create_func failed at {ea:#x} "
-                f"(cc {proto.cc:#x}, flags {proto.flags:#x}): "
+            self.failures.add(
+                "create_func failed",
+                f"{where}: cc {proto.cc:#x}, flags {proto.flags:#x}: "
                 f"{proto.rettype} ({', '.join(str(a.type) for a in proto.args)})"
             )
             return False
 
-        return apply_tinfo(ea, func_tinfo, TINFO_DEFINITE)
+        if not apply_tinfo(ea, func_tinfo, TINFO_DEFINITE):
+            self.failures.add("IDA rejected the type", where)
+            return False
+
+        return True
 
 
 class SymbolIndex:
@@ -662,7 +675,7 @@ def get_function_info(
             Defaults to False.
 
     Returns:
-        ida_typeinf.func_type_data_t | None: The `ida_typeinf.func_type_data_t` of
+        func_type_data_t | None: The `func_type_data_t` of
             the function or `None` if unable to get function info.
     """
     tif = ida_tinfo_t()
@@ -826,7 +839,7 @@ def resolve_overload(binding, candidates: list[int]) -> list[int]:
     return exact or plausible
 
 
-def rename_function(ea: int, name: str, max_tries: int = 10) -> bool:
+def rename_function(ea: int, name: str, max_tries: int = 10) -> str | None:
     """
     Renames the function at the given address with `name`.
     Accounts for overloads by falling back to
@@ -839,13 +852,14 @@ def rename_function(ea: int, name: str, max_tries: int = 10) -> bool:
             Defaults to `10`.
 
     Returns:
-        bool: True if the address has been renamed successfully
-            after maximum tries.
+        str | None: Returns the name that was set,
+            or None if every try failed.
     """
-    return any(
-        set_name(ea, name if i == 0 else f"{name}_{i}", SN_NOWARN)
-        for i in range(max_tries)
-    )
+    for i in range(max_tries):
+        candidate = name if i == 0 else f"{name}_{i}"
+        if set_name(ea, candidate, SN_NOWARN):
+            return candidate
+    return None
 
 
 def name_owner(name: str, ea: int) -> int:

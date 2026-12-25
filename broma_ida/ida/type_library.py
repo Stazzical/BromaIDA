@@ -192,7 +192,6 @@ def resolve_type_tinfo(arg: "ArgType") -> ida_tinfo_t | None:
 
     # create_func accepts these but the result is is_correct() == False
     if base.is_forward_decl() and not by_ref:
-        print(f"[!] BromaIDA: Can't use forward-declared type '{bare_name}' by value!")
         return None
 
     if arg.is_const:
@@ -256,7 +255,7 @@ def same_declared_type(a: ida_tinfo_t, b: ida_tinfo_t) -> bool:
     return a.compare_with(b, TCMP_DECL)
 
 
-def stl_nodes_equivalent(a: STLNode, b: STLNode) -> bool:
+def stl_nodes_equivalent(node_a: STLNode, node_b: STLNode) -> bool:
     """
     Check if two STLNode instances are the same
     by checking against the IDA type library.
@@ -268,17 +267,17 @@ def stl_nodes_equivalent(a: STLNode, b: STLNode) -> bool:
     Returns:
         bool
     """
-    if a == b:
+    if node_a == node_b:
         return True
-    if a.const != b.const or a.ptr != b.ptr:
+    if node_a.const != node_b.const or node_a.ptr != node_b.ptr:
         return False
-    if a.is_stl or b.is_stl:
+    if node_a.is_stl or node_b.is_stl:
         return (
-            a.name == b.name and len(a.args) == len(b.args)
-            and all(stl_nodes_equivalent(x, y) for x, y in zip(a.args, b.args))
+            node_a.name == node_b.name and len(node_a.args) == len(node_b.args)
+            and all(stl_nodes_equivalent(x, y) for x, y in zip(node_a.args, node_b.args))
         )
 
-    return types_equivalent(a.name, b.name)
+    return types_equivalent(node_a.name, node_b.name)
 
 
 def struct_matches(name: str, member_types: Sequence[str], must_exist: bool = False) -> bool:
@@ -295,6 +294,7 @@ def struct_matches(name: str, member_types: Sequence[str], must_exist: bool = Fa
         expected_node = STLUtils.collapse_stl_type(STLNode.parse(expected))
         if not stl_nodes_equivalent(ida_node, expected_node):
             return False
+
     return True
 
 
