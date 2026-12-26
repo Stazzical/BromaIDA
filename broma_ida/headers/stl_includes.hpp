@@ -14,3 +14,6 @@ using va_list = char*;
 #include <set> // IWYU pragma: keep
 #include <unordered_set> // IWYU pragma: keep
 #include <string> // IWYU pragma: keep
+#include <list> // IWYU pragma: keep
+#include <mutex> // IWYU pragma: keep
+#include <atomic> // IWYU pragma: keep

@@ -1,19 +1,19 @@
 #if defined(BROMAIDA_PLATFORM_WINDOWS) || defined(CLANGD_INTELLISENSE)
 struct XINPUT_GAMEPAD
 {
-    unsigned short wButtons;
-    unsigned char bLeftTrigger;
-    unsigned char bRightTrigger;
-    short sThumbLX;
-    short sThumbLY;
-    short sThumbRX;
-    short sThumbRY;
+	unsigned short wButtons;
+	unsigned char bLeftTrigger;
+	unsigned char bRightTrigger;
+	short sThumbLX;
+	short sThumbLY;
+	short sThumbRX;
+	short sThumbRY;
 };
 
 struct XINPUT_STATE
 {
-    unsigned long dwPacketNumber;
-    XINPUT_GAMEPAD Gamepad;
+	unsigned long dwPacketNumber;
+	XINPUT_GAMEPAD Gamepad;
 };
 
 // Windows SDK types
@@ -47,54 +47,54 @@ using HMONITOR  = struct HMONITOR__*;
 
 union LARGE_INTEGER
 {
-    struct
-    {
-        DWORD LowPart;
-        LONG HighPart;
-    };
-    struct
-    {
-        DWORD LowPart;
-        LONG HighPart;
-    } u;
-    long long QuadPart;
+	struct
+	{
+		DWORD LowPart;
+		LONG HighPart;
+	};
+	struct
+	{
+		DWORD LowPart;
+		LONG HighPart;
+	} u;
+	long long QuadPart;
 };
 
 struct MOUSEINPUT
 {
-    LONG dx;
-    LONG dy;
-    DWORD mouseData;
-    DWORD dwFlags;
-    DWORD time;
-    ULONG_PTR dwExtraInfo;
+	LONG dx;
+	LONG dy;
+	DWORD mouseData;
+	DWORD dwFlags;
+	DWORD time;
+	ULONG_PTR dwExtraInfo;
 };
 
 struct KEYBDINPUT
 {
-    WORD wVk;
-    WORD wScan;
-    DWORD dwFlags;
-    DWORD time;
-    ULONG_PTR dwExtraInfo;
+	WORD wVk;
+	WORD wScan;
+	DWORD dwFlags;
+	DWORD time;
+	ULONG_PTR dwExtraInfo;
 };
 
 struct HARDWAREINPUT
 {
-    DWORD uMsg;
-    WORD wParamL;
-    WORD wParamH;
+	DWORD uMsg;
+	WORD wParamL;
+	WORD wParamH;
 };
 
 struct INPUT
 {
-    DWORD type;
-    union
-    {
-        MOUSEINPUT mi;
-        KEYBDINPUT ki;
-        HARDWAREINPUT hi;
-    };
+	DWORD type;
+	union
+	{
+		MOUSEINPUT mi;
+		KEYBDINPUT ki;
+		HARDWAREINPUT hi;
+	};
 };
 
 using UINT = unsigned int;

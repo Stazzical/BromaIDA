@@ -3331,7 +3331,6 @@ namespace cocos2d
 		static CCMenuItemImage* create();
 	};
 
-
 	// CCScene
 	class CCScene;
 	class CCSceneDelegate
@@ -5615,7 +5614,7 @@ namespace cocos2d
 
 		#if BROMAIDA_GD_VERSION >= 22090
 	public:
-    	// @note RobTop Addition
+		// @note RobTop Addition
 		float m_fMouseX;
 		// @note RobTop Addition
 		float m_fMouseY;

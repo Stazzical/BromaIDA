@@ -119,8 +119,7 @@ _NAMESPACE = re.compile(r"(?:inline\s+)?namespace\s+(\w+)\s*(\{)?")
 
 def scan_declarations(lines: list[str]) -> dict[str, str]:
     """Names declared at namespace scope: class/struct/union/enum/typedef/using -> kind."""
-    text = re.sub(r"/\*.*?\*/", "", "".join(lines), flags=re.S)
-    text = re.sub(r"//[^\n]*", "", text)
+    text = re.sub(r"//[^\n]*|/\*.*?\*/", "", "".join(lines), flags=re.S)
 
     found: dict[str, str] = {}
     scopes: list[tuple[str, str, int]] = []
