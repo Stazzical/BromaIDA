@@ -25,6 +25,8 @@ jobs:
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          submodules: true
       - uses: actions/setup-python@v7
         with:
           python-version: "3.10"
@@ -34,7 +36,7 @@ jobs:
           SHORT="${GITHUB_SHA::7}"
           BASE="$(python utils/release.py version)"
           mkdir -p dist
-          python utils/release.py package "$BASE+nightly.$SHORT" dist/BromaIDA-nightly.zip
+          python utils/release.py package "$BASE+nightly.$SHORT" dist/BromaIDA-nightly
           {
             echo "Automated build of \`master\` at $SHORT. Nightly development release."
             echo
@@ -45,6 +47,6 @@ jobs:
       - name: Replace the nightly release
         run: |
           gh release delete nightly --cleanup-tag --yes || true
-          gh release create nightly dist/BromaIDA-nightly.zip \
+          gh release create nightly dist/BromaIDA-nightly-full.zip dist/BromaIDA-nightly-min.zip \
             --target "$GITHUB_SHA" --prerelease \
             --title "Nightly ($SHORT)" --notes-file dist/notes.md

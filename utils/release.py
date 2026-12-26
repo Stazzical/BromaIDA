@@ -6,7 +6,7 @@ Release helpers.
   release.py verify X.Y.Z[-pre]      tag-push check: stable tags must match metadata.py
   release.py bump X.Y.Z[-pre]        stable only: write metadata.py and roll [Unreleased]
   release.py notes X.Y.Z|Unreleased  print release notes (prereleases use [Unreleased])
-  release.py package X.Y.Z OUT.zip   build the zip with X.Y.Z stamped into its metadata.py
+  release.py package X.Y.Z PREFIX  build PREFIX-full.zip and PREFIX-min.zip (no STL headers)
 """
 # horrible looking helper claude wrote for the release workflow
 import re
@@ -20,6 +20,7 @@ ROOT = Path(__file__).resolve().parent.parent
 METADATA = ROOT / "broma_ida" / "metadata.py"
 CHANGELOG = ROOT / "CHANGELOG.md"
 REQUIREMENTS = ROOT / "requirements.txt"
+STL_DIR = "broma_ida/headers/cxx-stl"
 SHIPPED = ["BromaIDA.py", "broma_ida", "requirements.txt", "LICENSE", "README.md", "CHANGELOG.md"]
 
 SEMVER = re.compile(r"^\d+\.\d+\.\d+(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$")
@@ -141,21 +142,27 @@ def cmd_notes(v):
     print(get_notes(v if v != "Unreleased" and not parse(v) else "Unreleased"))
 
 
-def cmd_package(v, out):
+def cmd_package(v, prefix):
     parse(v)
     files = subprocess.run(
-        ["git", "ls-files", "-z", "--", *SHIPPED],
+        ["git", "ls-files", "-z", "--recurse-submodules", "--", *SHIPPED],
         cwd=ROOT, check=True, capture_output=True, text=True,
     ).stdout.split("\0")
-    out = Path(out)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
-        for f in filter(None, files):
-            if f == "broma_ida/metadata.py":
-                z.writestr(f, stamp(read(ROOT / f), v))
-            else:
-                z.write(ROOT / f, f)
-    print(f"wrote {out}")
+    if f"{STL_DIR}/manifest.json" not in files:
+        die(f"{STL_DIR} is empty, run: git submodule update --init")
+
+    Path(prefix).parent.mkdir(parents=True, exist_ok=True)
+    for kind in ("full", "min"):
+        out = Path(f"{prefix}-{kind}.zip")
+        with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+            for f in filter(None, files):
+                if kind == "min" and f.startswith(f"{STL_DIR}/"):
+                    continue
+                if f == "broma_ida/metadata.py":
+                    z.writestr(f, stamp(read(ROOT / f), v))
+                else:
+                    z.write(ROOT / f, f)
+        print(f"wrote {out}")
 
 
 def main():

@@ -1,10 +1,13 @@
 from functools import cache
 from pathlib import Path
+import json
 
 from ida_pro import IDA_SDK_VERSION
 from ida_srclang import (
     select_parser_by_name, get_selected_parser_name
 )
+
+from broma_ida.metadata import STL_PACK_URL
 
 
 def is_new_clang(name: str) -> bool:
@@ -83,16 +86,20 @@ def parser_argv(parser_name: str, extra_args: str = "") -> str:
     return f"-x c++ {nostd} {extra_args}".strip()
 
 
-def stl_headers_dir(stl_dir: str, headers_root: Path) -> Path:
-    """
-    Gets the STL headers path for a given platform.
+def stl_include_dirs(platform: str, mode_id: str, headers_root: Path) -> tuple[str, list[Path]]:
+    """Returns the STL set's identity (name@pack version) and its include folders."""
+    pack = headers_root / "cxx-stl"
+    missing = f"STL headers are missing from '{pack}'. Get them from {STL_PACK_URL} or provide your own"
+    if not (pack / "manifest.json").is_file():
+        raise FileNotFoundError(missing)
 
-    Args:
-        stl_dir (str)
-        headers_root (pathlib.Path): pathlib.Path to the root folder
-            of where the headers are located.
+    manifest = json.loads((pack / "manifest.json").read_text(encoding="utf-8"))
+    set_name = manifest["platforms"].get(platform, {}).get(mode_id)
+    if set_name is None:
+        raise LookupError(f"Import mode '{mode_id}' is not supported on '{platform}'.")
 
-    Returns:
-        Path
-    """
-    return headers_root / "cxx-stl" / stl_dir
+    dirs = [pack / d for d in manifest["sets"][set_name]["include"][platform]]
+    if not all(d.is_dir() for d in dirs):
+        raise FileNotFoundError(missing)
+
+    return f"{set_name}@{manifest['version']}", dirs

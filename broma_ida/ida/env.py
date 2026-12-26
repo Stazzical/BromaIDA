@@ -64,11 +64,6 @@ class PlatformProfile:
     thunk_sizes: tuple[int, ...]
     clang_args: str
     """Arguments to use when importing types using the IDA clang parser."""
-    stl_dir: str
-    """
-    The directory to include STL headers from inside of
-    `broma_ida/headers/cxx-stl`.
-    """
     itanium_abi: bool
     class_abi: ClassAbi
     """How classes are passed by value and returned on this platform."""
@@ -86,18 +81,18 @@ class PlatformProfile:
 # - give it a class_abi (models/abi.py)
 # - add an Arch constant and a row in _ARCH_BY_CPU
 PLATFORM_PROFILES: dict[BROMA_PLATFORMS, PlatformProfile] = {
-    "win":          PlatformProfile("Windows (64-bit)", (6, 12), "-target x86_64-pc-win32", "windows", itanium_abi=False, class_abi=ABI_WIN),
-    "imac":         PlatformProfile("Intel macOS", (12,), "-target x86_64-apple-darwin", "macho", itanium_abi=True, class_abi=ABI_IMAC),
-    "m1":           PlatformProfile("M1 macOS", (12,), "-target arm64-apple-darwin", "macho", itanium_abi=True, instruction_alignment=4, class_abi=ABI_APPLE_ARM64),
-    "ios":          PlatformProfile("iOS", (12,), "-target arm64-apple-darwin", "macho", itanium_abi=True, instruction_alignment=4, class_abi=ABI_APPLE_ARM64),
-    "android32":    PlatformProfile("Android (32-bit)", (12,), "-target armv7-none-linux-androideabi", "android", itanium_abi=True, instruction_alignment=2, class_abi=ABI_ANDROID32),
-    "android64":    PlatformProfile("Android (64-bit)", (16,), "-target aarch64-none-linux-android", "android", itanium_abi=True, instruction_alignment=4, class_abi=ABI_ANDROID64)
+    "win":          PlatformProfile("Windows (64-bit)", (6, 12), "-target x86_64-pc-win32", itanium_abi=False, class_abi=ABI_WIN),
+    "imac":         PlatformProfile("Intel macOS", (12,), "-target x86_64-apple-darwin", itanium_abi=True, class_abi=ABI_IMAC),
+    "m1":           PlatformProfile("M1 macOS", (12,), "-target arm64-apple-darwin", itanium_abi=True, instruction_alignment=4, class_abi=ABI_APPLE_ARM64),
+    "ios":          PlatformProfile("iOS", (12,), "-target arm64-apple-darwin", itanium_abi=True, instruction_alignment=4, class_abi=ABI_APPLE_ARM64),
+    "android32":    PlatformProfile("Android (32-bit)", (12,), "-target armv7-none-linux-androideabi -D__ANDROID_API__=21", itanium_abi=True, instruction_alignment=2, class_abi=ABI_ANDROID32),
+    "android64":    PlatformProfile("Android (64-bit)", (16,), "-target aarch64-none-linux-android -D__ANDROID_API__=21", itanium_abi=True, instruction_alignment=4, class_abi=ABI_ANDROID64)
 }
 
 
 # TODO: thunk sizes and class_abi are NOT measured on a real 32-bit binary
 WIN32_PROFILE = PlatformProfile(
-    "Windows (32-bit)", (5, 6), "-target i386-pc-win32", "windows", itanium_abi=False, class_abi=ABI_WIN
+    "Windows (32-bit)", (5, 6), "-target i386-pc-win32", itanium_abi=False, class_abi=ABI_WIN
 )
 
 

@@ -7,3 +7,5 @@ PLUGIN_NAME = "BromaIDA"
 PLUGIN_DESCRIPTION = "Broma support for IDA."
 PLUGIN_HOTKEY = "Ctrl+Shift+B"
 PLUGIN_GITHUB = "https://github.com/Stazzical/BromaIDA"
+
+STL_PACK_URL = "https://github.com/Stazzical/BromaIDA-STL"

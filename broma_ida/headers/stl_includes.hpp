@@ -1,4 +1,8 @@
+#ifdef BROMAIDA_IS_PLATFORM_ANDROID
+#include <stdarg.h>
+#else
 using va_list = char*;
+#endif
 
 #include <cstddef> // IWYU pragma: keep
 #include <array> // IWYU pragma: keep

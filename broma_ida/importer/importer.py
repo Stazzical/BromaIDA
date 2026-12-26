@@ -1,5 +1,5 @@
 from hashlib import sha256
-from os import PathLike
+from os import PathLike, pathsep
 from pathlib import Path
 from time import perf_counter
 
@@ -36,7 +36,7 @@ from broma_ida.ida.env import (
     BinaryInfo
 )
 from broma_ida.ida.parser import (
-    stl_headers_dir,
+    stl_include_dirs,
     parser_argv, resolve_parser
 )
 from broma_ida.ida.type_library import (
@@ -230,6 +230,15 @@ class BromaImporter:
             import_types = False
 
         if import_types:
+            # determine the STL headers path(s)
+            try:
+                self._stl_id, self._stl_dirs = stl_include_dirs(
+                    self._binary.platform, self._mode.id, self._headers_path
+                )
+            except (FileNotFoundError, LookupError) as e:
+                self._handler.warn(str(e))
+                raise ImportFailed(str(e)) from e
+
             # generate the header first and compute its digest,
             # for checking to avoid redundant re-import
             types_file = self._codegen.write()
@@ -734,6 +743,7 @@ class BromaImporter:
             content,
             f"{parser_name}@{ENV_IDA_VERSION}".encode(),
             parser_argv(parser_name, self._binary.profile.clang_args).encode(),
+            self._stl_id.encode(),
         ):
             h.update(len(part).to_bytes(8, "big"))
             h.update(part)
@@ -852,14 +862,7 @@ class BromaImporter:
             if set_parser_argv(parser_name, argv) != 0:
                 print(f"[!] BromaImporter: Parser '{parser_name}' rejected the default arguments! ({argv})")
 
-        stl = stl_headers_dir(self._binary.profile.stl_dir, self._headers_path)
-        if not stl.is_dir():
-            print(
-                f"[!] BromaImporter: STL headers folder is missing ({stl})! "
-                "Headers include path for the source parser was not changed!"
-            )
-        else:
-            set_c_header_path(str(stl))
+        set_c_header_path(pathsep.join(str(d) for d in self._stl_dirs))
 
         with self._handler.progress("Importing types..."):
             self._pre_import_types()

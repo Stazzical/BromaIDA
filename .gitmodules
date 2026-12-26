@@ -1,0 +1,3 @@
+[submodule "broma_ida/headers/cxx-stl"]
+	path = broma_ida/headers/cxx-stl
+	url = https://github.com/Stazzical/BromaIDA-STL.git
