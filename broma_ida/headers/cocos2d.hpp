@@ -699,12 +699,15 @@ namespace cocos2d
 		KEY_LaunchApp1 = 0xB6,
 		KEY_LaunchApp2 = 0xB7,
 		KEY_OEM1 = 0xBA,
-		KEY_OEMPlus = 0xB8,
+		KEY_OEMPlus = 0xBB,
 		KEY_OEMComma = 0xBC,
 		KEY_OEMMinus = 0xBD,
 		KEY_OEMPeriod = 0xBE,
 		KEY_OEM2 = 0xBF,
 		KEY_OEM3 = 0xC0,
+		// Brazilian ABNT2 keyboards (VK_ABNT_C1 / VK_ABNT_C2)
+		KEY_ABNT1 = 0xC1,
+		KEY_ABNT2 = 0xC2,
 		KEY_OEM4 = 0xDB,
 		KEY_OEM5 = 0xDC,
 		KEY_OEM6 = 0xDD,
@@ -1342,7 +1345,7 @@ namespace cocos2d
 	/* typedefs */
 	typedef unsigned char CC_XML_CHAR;
 
-	#if defined(BROMAIDA_PLATFORM_WINDOWS)
+	#ifdef BROMAIDA_PLATFORM_WINDOWS
 	// CCObject has single inheritance, so MSVC uses the 8-byte member-function-pointer representation
 	// however, IDA's type library still treats these types as the larger multiple-inheritance form
 	// so we declare these as plain function pointers on Windows to make IDA correctly see them as 8 bytes
@@ -1567,6 +1570,7 @@ namespace cocos2d
 	class CCString : public CCObject
 	{
 	public:
+		inline CCString() {}
 		inline CCString(const char* str) : m_sString(str) {}
 		inline CCString(const std::string& str) : m_sString(str.c_str()) {}
 		inline CCString(const CCString& str) {}
@@ -1655,7 +1659,14 @@ namespace cocos2d
 	class CCArray : public CCObject
 	{
 	public:
-		~CCArray();
+		~CCArray() {
+			if (!data) return;
+			while (data->num > 0) {
+				(data->arr[--data->num])->release();
+			}
+			free((void*)data->arr);
+			free(data);
+		}
 
 		static CCArray* create();
 		static CCArray* create(CCObject* pObject, ...);
@@ -1717,10 +1728,13 @@ namespace cocos2d
 
 	public:
 		ccArray* data;
-		CCArray();
-		CCArray(unsigned int capacity);
+		CCArray() : data(nullptr) {
+			init();
+		}
+		CCArray(unsigned int capacity) : data(nullptr) {
+			initWithCapacity(capacity);
+		}
 	};
-
 
 	// CCDictionary
 	class CCDictElement
@@ -2350,6 +2364,13 @@ namespace cocos2d
 		virtual void  setPositionY(float y);
 		virtual float getPositionY(void);
 
+		#if BROMAIDA_GD_VERSION >= 22090
+		// @note RobTop Addition
+		virtual void offsetPosition(float, float);
+		// @note RobTop Addition
+		virtual void applyScale(float);
+		#endif
+
 		virtual void setSkewX(float fSkewX);
 		virtual float getSkewX();
 
@@ -2566,7 +2587,6 @@ namespace cocos2d
 
 		CCSize m_obContentSize;             ///< untransformed size of the node
 
-
 		CCAffineTransform m_sAdditionalTransform; ///< transform
 		CCAffineTransform m_sTransform;     ///< transform
 		CCAffineTransform m_sInverse;       ///< transform
@@ -2633,8 +2653,17 @@ namespace cocos2d
 		bool m_bUnkBool2;
 	};
 
+	#if BROMAIDA_GD_VERSION >= 22090
+	// @note RobTop Addition
+	class CCTouchClipper
+	{
+	public:
+		CCTouchClipper() {}
+		virtual ~CCTouchClipper() {}
+		virtual bool touchInsideClip(cocos2d::CCPoint const&) = 0;
+	};
+	#endif
 
-	// CCLayer
 	class CCTouchDelegate
 	{
 	public:
@@ -2655,6 +2684,24 @@ namespace cocos2d
 
 		virtual void setPreviousPriority(int);
 		virtual int getPreviousPriority();
+	};
+
+	class CCTargetedTouchDelegate : public CCTouchDelegate
+	{
+	public:
+		virtual bool ccTouchBegan(CCTouch *pTouch, CCEvent *pEvent) { CC_UNUSED_PARAM(pTouch); CC_UNUSED_PARAM(pEvent);return false;};
+		virtual void ccTouchMoved(CCTouch *pTouch, CCEvent *pEvent) {CC_UNUSED_PARAM(pTouch); CC_UNUSED_PARAM(pEvent);}
+		virtual void ccTouchEnded(CCTouch *pTouch, CCEvent *pEvent) {CC_UNUSED_PARAM(pTouch); CC_UNUSED_PARAM(pEvent);}
+		virtual void ccTouchCancelled(CCTouch *pTouch, CCEvent *pEvent) {CC_UNUSED_PARAM(pTouch); CC_UNUSED_PARAM(pEvent);}
+	};
+
+	class CCStandardTouchDelegate : public CCTouchDelegate
+	{
+	public:
+		virtual void ccTouchesBegan(CCSet *pTouches, CCEvent *pEvent) {CC_UNUSED_PARAM(pTouches); CC_UNUSED_PARAM(pEvent);}
+		virtual void ccTouchesMoved(CCSet *pTouches, CCEvent *pEvent) {CC_UNUSED_PARAM(pTouches); CC_UNUSED_PARAM(pEvent);}
+		virtual void ccTouchesEnded(CCSet *pTouches, CCEvent *pEvent) {CC_UNUSED_PARAM(pTouches); CC_UNUSED_PARAM(pEvent);}
+		virtual void ccTouchesCancelled(CCSet *pTouches, CCEvent *pEvent) {CC_UNUSED_PARAM(pTouches); CC_UNUSED_PARAM(pEvent);}
 	};
 
 	class CCAcceleration
@@ -2683,12 +2730,25 @@ namespace cocos2d
 		virtual void keyMenuClicked() {};
 	};
 
+	#if BROMAIDA_GD_VERSION >= 22090
+	// @note RobTop Addition
+	class CCKeyboardActionManager : public CCObject
+	{
+	public:
+		virtual std::vector<int> actionsForKey(enumKeyCodes key, bool ctrl, bool alt, bool shift) = 0;
+		virtual bool handleGlobalAction(int, bool);
+	};
+	#endif
+
 	class CCKeyboardDelegate
 	{
 	public:
 		virtual void keyDown(enumKeyCodes key, double) {}
-
 		virtual void keyUp(enumKeyCodes key, double) {}
+
+		#if BROMAIDA_GD_VERSION >= 22090
+		virtual bool handleAction(int, bool, double) { return false; }
+		#endif
 	};
 
 	// @note RobTop Addition
@@ -2709,6 +2769,11 @@ namespace cocos2d
 
 		void setDelegate(CCKeyboardDelegate* pDelegate);
 
+		#if BROMAIDA_GD_VERSION >= 22090
+		// TODO unsure about position
+		// virtual bool handleAction(int, bool, double);
+		#endif
+
 	public:
 		CCKeyboardDelegate* m_pDelegate;
 	};
@@ -2721,7 +2786,17 @@ namespace cocos2d
 
 		virtual void rightKeyUp() {}
 
+		// @note RobTop Addition
+		#if BROMAIDA_GD_VERSION >= 22090
+		virtual bool scrollWheel(float y, float x) { return false; }
+		#else
 		virtual void scrollWheel(float x, float y) {}
+		#endif
+
+		#if BROMAIDA_GD_VERSION >= 22090
+		// TODO: im not sure about position of this one
+		virtual bool rightClick(float, float) { return false; }
+		#endif
 	};
 
 	class CCScriptHandlerEntry : public CCObject
@@ -3131,7 +3206,11 @@ namespace cocos2d
 		virtual void setEnabled(bool value) { m_bEnabled = value; };
 
 		// @note RobTop Addition
+		#if BROMAIDA_GD_VERSION >= 22090
+		void giveMenuTouchPriority(int);
+		#else
 		void giveMenuTouchPriority();
+		#endif
 
 	protected:
 		CCMenuItem* itemForTouch(CCTouch * touch);
@@ -4384,6 +4463,10 @@ namespace cocos2d
 		CC_SYNTHESIZE_NV(bool, m_bStartRGBVarSync, StartRGBVarSync);
 		// @note RobTop Addition
 		CC_SYNTHESIZE_NV(bool, m_bEndRGBVarSync, EndRGBVarSync);
+		#if BROMAIDA_GD_VERSION >= 22090
+		// @note RobTop Addition. Getter multiplies by 0.078539819
+		float m_particleDrawCost;
+		#endif
 		// @note RobTop Addition
 		CC_SYNTHESIZE_NV(bool, m_bWasRemoved, WasRemoved);
 		// @note RobTop Addition
@@ -4526,7 +4609,11 @@ namespace cocos2d
 		void updateVisible();
 
 		// @note RobTop Addition
+		#if BROMAIDA_GD_VERSION >= 22090
+		float getParticleDrawCost();
+		#else
 		int getParticleDrawCost();
+		#endif
 	};
 
 	class CCParticleSystemQuad : public CCParticleSystem
@@ -4544,6 +4631,12 @@ namespace cocos2d
 		// @note Robtop Addition
 		CCRect m_tTextureRect;
 		// @note Robtop Addition
+		#if BROMAIDA_GD_VERSION >= 22090
+		#if BROMAIDA_IS_PLATFORM_ANDROID || defined(BROMAIDA_PLATFORM_IOS)
+			// @note Robtop Addition
+			float m_unkFloat;
+		#endif
+		#endif
 		ccColor4B m_tQuadColor;
 		// @note Robtop Addition
 		GLushort m_uParticleIdx;
@@ -4606,6 +4699,10 @@ namespace cocos2d
 		virtual void applicationWillBecomeActive() {}
 		// @note RobTop Addition
 		virtual void applicationWillResignActive() {}
+		#if BROMAIDA_GD_VERSION >= 22090
+		// @note RobTop Addition
+		virtual void applicationWillTerminate() {}
+		#endif
 		// @note RobTop Addition
 		virtual void trySaveGame(bool) {}
 		// @note RobTop Addition
@@ -4621,7 +4718,7 @@ namespace cocos2d
 		virtual void openURL(const char* url) {}
 	};
 
-	#ifdef BROMAIDA_IS_PLATFORM_WINDOWS
+	#ifdef BROMAIDA_PLATFORM_WINDOWS
 	class CXBOXController
 	{
 	public:
@@ -4704,17 +4801,22 @@ namespace cocos2d
 		// @note RobTop Addition
 		void updateMouseControl();
 
+		#if BROMAIDA_GD_VERSION >= 22090
+		// @note RobTop Addition
+		void applySwapInterval();
+		// @note RobTop Addition
+		void checkMonitorChanged();
+		// @note RobTop Addition
+		void resyncVerticalSync();
+		#endif
 
-		CC_DEPRECATED_ATTRIBUTE void setResourceRootPath(const std::string& rootResDir);
+		void setResourceRootPath(const std::string& rootResDir);
 
-		CC_DEPRECATED_ATTRIBUTE const std::string& getResourceRootPath(void);
+		const std::string& getResourceRootPath(void);
 
 		void setStartupScriptFilename(const std::string& startupScriptFile);
 
-		const std::string& getStartupScriptFilename(void)
-		{
-			return m_startupScriptFilename;
-		}
+		const std::string& getStartupScriptFilename(void) { return m_startupScriptFilename; }
 
 	public:
 		HINSTANCE           m_hInstance;
@@ -4733,6 +4835,9 @@ namespace cocos2d
 		bool m_bMouseControl;
 		float m_fAnimationInterval;
 		float m_fVsyncInterval;
+		#if BROMAIDA_GD_VERSION >= 22090
+		HMONITOR m_hMonitor;
+		#endif
 		CC_SYNTHESIZE_READONLY_NV(bool, m_bVerticalSyncEnabled, VerticalSyncEnabled);
 		CC_SYNTHESIZE_READONLY_NV(bool, m_bControllerConnected, ControllerConnected);
 		CC_SYNTHESIZE_NV(bool, m_bSleepMode, SleepMode);
@@ -4744,7 +4849,7 @@ namespace cocos2d
 	protected:
 		static CCApplication* sm_pSharedApplication;
 	};
-	#elif defined(BROMAIDA_IS_PLATFORM_MACHO)
+	#elif BROMAIDA_IS_PLATFORM_MACHO
 	class CCApplication : public CCApplicationProtocol
 	{
 	public:
@@ -4754,7 +4859,6 @@ namespace cocos2d
 		int run();
 
 		static CCApplication* sharedApplication();
-
 
 		virtual void setAnimationInterval(double interval);
 
@@ -4768,12 +4872,12 @@ namespace cocos2d
 	protected:
 		static CCApplication* sm_pSharedApplication;
 
-	#ifndef BROMAIDA_IS_PLATFORM_IOS
+	#ifndef BROMAIDA_PLATFORM_IOS
 		std::string m_resourceRootPath;
 		std::string m_startupScriptFilename;
 	#endif
 	};
-	#elif defined(BROMAIDA_IS_PLATFORM_ANDROID)
+	#elif BROMAIDA_IS_PLATFORM_ANDROID
 	class CCApplication : public CCApplicationProtocol
 	{
 	public:
@@ -4796,7 +4900,6 @@ namespace cocos2d
 		static CCApplication* sm_pSharedApplication;
 	};
 	#endif // BROMAIDA_PLATFORM_WINDOWS
-
 
 	// CCLabelBMFont
 	enum {
@@ -5051,9 +5154,21 @@ namespace cocos2d
 		// @note RobTop Addition
 		bool isUsingForcePrio();
 		// @note RobTop Addition
+		#if BROMAIDA_GD_VERSION >= 22090
+		void registerForcePrio(cocos2d::CCObject*, int, int);
+		#else
 		void registerForcePrio(cocos2d::CCObject*, int);
+		#endif
 		// @note RobTop Addition
 		void unregisterForcePrio(cocos2d::CCObject*);
+		#if BROMAIDA_GD_VERSION >= 22090
+		// @note RobTop Addition
+		bool ownerLevelOf(CCNode*, int&);
+		// @note RobTop Addition
+		bool ownerLevelFor(CCTouchDelegate*, int&);
+		// @note RobTop Addition
+		unsigned int getTouchCount() const;
+		#endif
 
 	private:
 		// @note RobTop Addition
@@ -5084,12 +5199,29 @@ namespace cocos2d
 		struct ccTouchHandlerHelperData m_sHandlerHelperData[ccTouchMax];
 
 	protected:
+		#if BROMAIDA_GD_VERSION >= 22090
+		// @note Robtop Addition, 2.209
+		int m_globalTouchCounter;
+		#endif
+
 		// 2.2 changes
 
 		// @note RobTop Addition
 		CC_SYNTHESIZE_NV(int, m_targetPrio, TargetPrio);
 		// @note RobTop Addition
 		CCDictionary* m_pForcePrioDict;
+
+		#if BROMAIDA_GD_VERSION >= 22090
+		// @note Robtop Addition, 2.209
+		CCDictionary* m_touchPrioOwnedNodeDict;
+
+		// the touch prio stored in extraneous dict gets their priority added
+		// with the priority of the parent and put into the main dict instead
+
+		// @note Robtop Addition, 2.209
+		CCDictionary* m_extraneousTouchPrioOwnedNodeDict;
+		#endif
+
 		// @note RobTop Addition
 		int m_forcePrio;
 	};
@@ -5107,10 +5239,10 @@ namespace cocos2d
 		CCEGLViewProtocol();
 		virtual ~CCEGLViewProtocol();
 
-		virtual void    end() {}
-		virtual bool    isOpenGLReady() { return false; }
-		virtual void    swapBuffers() {}
-		virtual void    setIMEKeyboardState(bool bOpen) {}
+		virtual void end() {}
+		virtual bool isOpenGLReady() { return false; }
+		virtual void swapBuffers() {}
+		virtual void setIMEKeyboardState(bool bOpen) {}
 
 		virtual const CCSize& getFrameSize() const;
 		virtual void setFrameSize(float width, float height);
@@ -5119,13 +5251,13 @@ namespace cocos2d
 		virtual CCPoint getVisibleOrigin() const;
 
 		virtual void setDesignResolutionSize(float width, float height, ResolutionPolicy resolutionPolicy);
-		virtual const CCSize&  getDesignResolutionSize() const;
+		virtual const CCSize& getDesignResolutionSize() const;
 
 		virtual void setTouchDelegate(EGLTouchDelegate * pDelegate);
 
-		virtual void setViewPortInPoints(float x , float y , float w , float h);
+		virtual void setViewPortInPoints(float x, float y, float w, float h);
 
-		virtual void setScissorInPoints(float x , float y , float w , float h);
+		virtual void setScissorInPoints(float x, float y, float w, float h);
 		virtual bool isScissorEnabled();
 		virtual CCRect getScissorRect();
 
@@ -5142,11 +5274,28 @@ namespace cocos2d
 		float getScaleX() const;
 		float getScaleY() const;
 
+		// @note RobTop Addition
 		virtual void pollInputEvents();
-		void updateDesignResolutionSize();
+
+		#if BROMAIDA_GD_VERSION >= 22090
+		// @note RobTop Addition
+		virtual CCPoint getMousePosition() const;
+		#endif
 
 		// @note RobTop Addition
-		double getPlatformTimestamp();
+		#if BROMAIDA_GD_VERSION >= 22090 && BROMAIDA_IS_PLATFORM_MACHO
+			virtual double getPlatformTimestamp() = 0;
+		#else
+			double getPlatformTimestamp();
+		#endif
+
+		#if BROMAIDA_GD_VERSION >= 22090
+		// @note RobTop Addition
+		void handleRightClick(float, float);
+		#endif
+
+	protected:
+		void updateDesignResolutionSize();
 
 	private:
 		void getSetOfTouchesEndOrCancel(CCSet& set, int num, int ids[], float xs[], float ys[], double timestamp);
@@ -5171,7 +5320,7 @@ namespace cocos2d
 		float  m_unkFloat;
 	};
 
-	#ifdef BROMAIDA_IS_PLATFORM_WINDOWS
+	#ifdef BROMAIDA_PLATFORM_WINDOWS
 	typedef LRESULT (*CUSTOM_WND_PROC)(UINT message, WPARAM wParam, LPARAM lParam, BOOL* pProcessed);
 
 	// @note RobTop Addition: added CCObject inheritance
@@ -5287,6 +5436,14 @@ namespace cocos2d
 		// @note RobTop Addition
 		void performSafeClipboardPaste();
 
+		#if BROMAIDA_GD_VERSION >= 22090
+		// @note RobTop Addition
+		void clearQueuedInput();
+
+		// @note RobTop Addition
+		static int scanCodeForPositionalKey(int key);
+		#endif
+
 	public:
 		static CCEGLView* s_pEglView;
 
@@ -5368,20 +5525,24 @@ namespace cocos2d
 		// @note RobTop Addition
 		void onGLFWWindowFocus(GLFWwindow* window, int focused);
 	};
-	#elif defined(BROMAIDA_IS_PLATFORM_MACHO)
-	#ifdef BROMAIDA_IS_PLATFORM_IOS
+	#elif BROMAIDA_IS_PLATFORM_MACHO
+	#ifdef BROMAIDA_PLATFORM_IOS
 	class CCEGLView : public CCEGLViewProtocol
 	{
 	public:
 		CCEGLView();
 		~CCEGLView();
 
-		virtual bool    isOpenGLReady();
-		virtual bool    setContentScaleFactor(float contentScaleFactor);
+		virtual bool isOpenGLReady();
+		#if BROMAIDA_GD_VERSION >= 22090
+		// @note RobTop Addition
+		virtual double getPlatformTimestamp();
+		#endif
+		virtual bool setContentScaleFactor(float contentScaleFactor);
 
 		// keep compatible
-		virtual void    end();
-		virtual void    swapBuffers();
+		virtual void end();
+		virtual void swapBuffers();
 
 		virtual void setIMEKeyboardState(bool bOpen);
 
@@ -5396,7 +5557,12 @@ namespace cocos2d
 		virtual ~CCEGLView(void);
 
 		virtual bool isOpenGLReady(void);
+		#if BROMAIDA_GD_VERSION >= 22090
+		// @note RobTop Addition
+		virtual double getPlatformTimestamp();
+		#endif
 		virtual bool setContentScaleFactor(float contentScaleFactor);
+
 		virtual void end();
 		virtual void swapBuffers(void);
 
@@ -5407,6 +5573,11 @@ namespace cocos2d
 		virtual void setMultiTouchMask(bool mask);
 
 		void showCursor(bool state);
+
+		#if BROMAIDA_GD_VERSION >= 22090
+		// @note RobTop Addition
+		virtual CCPoint getMousePosition() const;
+		#endif
 
 	private:
 		static CCEGLView* s_sharedView;
@@ -5421,21 +5592,34 @@ namespace cocos2d
 		CCEGLView(void);
 	};
 	#endif // BROMAIDA_PLATFORM_IOS
-	#elif defined(BROMAIDA_IS_PLATFORM_ANDROID)
+	#elif BROMAIDA_IS_PLATFORM_ANDROID
 	class CCEGLView : public CCEGLViewProtocol
 	{
 	public:
 		CCEGLView();
 		virtual ~CCEGLView();
 
-		bool    isOpenGLReady();
+		bool isOpenGLReady();
 
 		// keep compatible
-		void    end();
-		void    swapBuffers();
-		void    setIMEKeyboardState(bool bOpen);
+		void end();
+		void swapBuffers();
+		void setIMEKeyboardState(bool bOpen);
+
+		#if BROMAIDA_GD_VERSION >= 22090
+		// @note RobTop Addition
+		void setMousePosition(float x, float y);
+		#endif
 
 		static CCEGLView* sharedOpenGLView();
+
+		#if BROMAIDA_GD_VERSION >= 22090
+	public:
+    	// @note RobTop Addition
+		float m_fMouseX;
+		// @note RobTop Addition
+		float m_fMouseY;
+		#endif
 	};
 	#else
 	// never reached
@@ -5514,20 +5698,37 @@ namespace cocos2d
 			this->m_bBlockRepeat = blockRepeat;
 		}
 
-	public:
-		CCArray* m_pDelegates;	// 0x34
-		bool m_bUnknown38;			// 0x38
-		bool m_bUnknown39;      // 0x39
-		bool m_bUnknown3a;			// 0x3a
-		ccCArray* m_pUnknown3c; // 0x3c
-		ccCArray* m_pUnknown40;	// 0x40
-		bool m_bShiftPressed;		// 0x44
-		bool m_bControlPressed;	// 0x45
-		bool m_bAltPressed;			// 0x46
-		bool m_bCommandPressed;	// 0x47
-		bool m_bBlockRepeat;		// 0x48
+		#if BROMAIDA_GD_VERSION >= 22090
+		void flushPendingDelegates();
+		inline bool getLastRepeat() const {
+			return m_bLastRepeat;
+		}
+		inline bool getCaptureMode() const {
+			return m_bCaptureMode;
+		}
 
-		// ~~there's more here, check the initializer~~ no there's not??
+		void releaseAllKeys(double);
+
+	protected:
+		void dispatchToTopDelegate(enumKeyCodes key, bool down, std::vector<int> const& actions, double timestamp);
+		#endif
+
+	public:
+		CCArray* m_pHandlers;	// 0x38
+		bool m_bLocked;			// 0x40
+		bool m_bToAdd;			// 0x41
+		bool m_bToRemove;			// 0x42
+		ccCArray* m_pHandlersToAdd; // 0x48
+		ccCArray* m_pHandlersToRemove;	// 0x50
+		std::unordered_map<enumKeyCodes, std::vector<int>> m_pressedKeyActions; // 0x58
+		bool m_bShiftPressed;		// 0x98
+		bool m_bControlPressed;	// 0x99
+		bool m_bAltPressed;			// 0x9a
+		bool m_bCommandPressed;	// 0x9b
+		bool m_bBlockRepeat;		// 0x9c
+		bool m_bLastRepeat;		// 0x9d
+		bool m_bCaptureMode;		// 0x9e
+		CCKeyboardActionManager* m_pActionManager;	// 0xa0
 	};
 
 	// @note RobTop Addition
@@ -5544,6 +5745,11 @@ namespace cocos2d
 		void forceRemoveDelegate(CCMouseDelegate* pDelegate);
 
 		bool dispatchScrollMSG(float x, float y);
+
+		#if BROMAIDA_GD_VERSION >= 22090
+		bool dispatchRightClick(float, float);
+		void flushPendingDelegates();
+		#endif
 
 	protected:
 		CCArray* m_pMouseHandlers;
@@ -5594,8 +5800,7 @@ namespace cocos2d
 		CCAtlasNode();
 		virtual ~CCAtlasNode();
 
-		static CCAtlasNode * create(const char* tile,unsigned int tileWidth, unsigned int tileHeight,
-			unsigned int itemsToRender);
+		static CCAtlasNode * create(const char* tile, unsigned int tileWidth, unsigned int tileHeight, unsigned int itemsToRender);
 
 		bool initWithTileFile(const char* tile, unsigned int tileWidth, unsigned int tileHeight, unsigned int itemsToRender);
 
@@ -5616,7 +5821,7 @@ namespace cocos2d
 		virtual void setColor(const ccColor3B& color);
 		virtual void setOpacity(GLubyte opacity);
 
-	private :
+	private:
 		void calculateMaxItems();
 		void updateBlendFunc();
 		void updateOpacityModifyRGB();
@@ -5662,7 +5867,7 @@ namespace cocos2d
 	};
 
 	// these ParallaxNode and TMX stuff are underused
-	// so if either RobTop or a modder starts to care about them, they might go outdated
+	// so if someone starts to care about them, they might go outdated
 	class CCParallaxNode : public CCNode
 	{
 		CC_SYNTHESIZE_NV(struct _ccArray *, m_pParallaxArray, ParallaxArray)
@@ -5976,6 +6181,7 @@ namespace cocos2d
 	public:
 		CCDirector(void);
 		virtual ~CCDirector(void);
+
 		virtual bool init(void);
 
 		virtual long getClassTypeInfo() {
@@ -6110,6 +6316,10 @@ namespace cocos2d
 		void showFPSLabel();
 		// @note RobTop Addition
 		void toggleShowFPS(bool, std::string, cocos2d::CCPoint);
+		#if BROMAIDA_GD_VERSION >= 22090
+		// @note RobTop Addition
+		void noteInput();
+		#endif
 
 	protected:
 		// @note RobTop Addition
@@ -6144,6 +6354,12 @@ namespace cocos2d
 		CC_PROPERTY(CCKeyboardDispatcher*, m_pKeyboardDispatcher, KeyboardDispatcher);
 		// @note RobTop Addition
 		CC_PROPERTY(CCMouseDispatcher*, m_pMouseDispatcher, MouseDispatcher);
+
+		#if BROMAIDA_GD_VERSION >= 22090
+		// @note RobTop Addition
+		CC_SYNTHESIZE_READONLY_NV(double, m_lastInputTime, LastInputTime);
+		#endif
+
 		CC_PROPERTY(CCAccelerometer*, m_pAccelerometer, Accelerometer);
 
 		CC_PROPERTY_READONLY(float, m_fDeltaTime, DeltaTime);
@@ -6251,7 +6467,6 @@ namespace cocos2d
 		friend class CCEGLViewProtocol;
 	};
 
-
 	// CCTextFieldTTF
 	class CCLabelTTF : public CCSprite, public CCLabelProtocol
 	{
@@ -6261,17 +6476,17 @@ namespace cocos2d
 
 		const char* description();
 
-		static CCLabelTTF * create(const char *string, const char *fontName, float fontSize);
+		static CCLabelTTF* create(const char *string, const char *fontName, float fontSize);
 
-		static CCLabelTTF * create(const char *string, const char *fontName, float fontSize,
+		static CCLabelTTF* create(const char *string, const char *fontName, float fontSize,
 								const CCSize& dimensions, CCTextAlignment hAlignment);
 
-		static CCLabelTTF * create(const char *string, const char *fontName, float fontSize,
+		static CCLabelTTF* create(const char *string, const char *fontName, float fontSize,
 								const CCSize& dimensions, CCTextAlignment hAlignment,
 								CCVerticalTextAlignment vAlignment);
 
 
-		static CCLabelTTF * createWithFontDefinition(const char *string, ccFontDefinition &textDefinition);
+		static CCLabelTTF* createWithFontDefinition(const char *string, ccFontDefinition &textDefinition);
 
 		bool initWithString(const char *string, const char *fontName, float fontSize);
 
@@ -6281,9 +6496,9 @@ namespace cocos2d
 							const CCSize& dimensions, CCTextAlignment hAlignment,
 							CCVerticalTextAlignment vAlignment);
 		bool initWithStringAndTextDefinition(const char *string, ccFontDefinition &textDefinition);
-		void setTextDefinition(ccFontDefinition *theDefinition);
 
-		ccFontDefinition * getTextDefinition();
+		void setTextDefinition(ccFontDefinition* theDefinition);
+		ccFontDefinition* getTextDefinition();
 
 		void enableShadow(const CCSize &shadowOffset, float shadowOpacity, float shadowBlur, bool mustUpdateTexture = true);
 
@@ -6297,7 +6512,7 @@ namespace cocos2d
 
 		bool init();
 
-		static CCLabelTTF * create();
+		static CCLabelTTF* create();
 
 		virtual void setString(const char *label);
 		virtual const char* getString(void);
@@ -6380,7 +6595,7 @@ namespace cocos2d
 		CCSize m_tDimensions;
 		CCTextAlignment         m_hAlignment;
 		CCVerticalTextAlignment m_vAlignment;
-		std::string * m_pFontName;
+		std::string* m_pFontName;
 		float m_fFontSize;
 		std::string m_string;
 
@@ -6396,19 +6611,15 @@ namespace cocos2d
 		ccColor3B   m_textFillColor;
 	};
 
-	// is this really pimpl?
+	// CCIMEDispatcher
 	class CCIMEDelegate;
+
 	class CCIMEDispatcher
 	{
 	public:
 		~CCIMEDispatcher();
 
 		static CCIMEDispatcher* sharedDispatcher();
-
-	//     /**
-	//     @brief Releases all CCIMEDelegates from the shared dispatcher.
-	//     */
-	//     static void purgeSharedDispatcher();
 
 		void dispatchInsertText(const char * pText, int nLen, cocos2d::enumKeyCodes);
 
@@ -6418,7 +6629,7 @@ namespace cocos2d
 
 		bool hasDelegate();
 
-		const char * getContentText();
+		const char* getContentText();
 
 		//////////////////////////////////////////////////////////////////////////
 		// dispatch keyboard notification
@@ -6432,12 +6643,12 @@ namespace cocos2d
 	protected:
 		friend class CCIMEDelegate;
 
-		void addDelegate(CCIMEDelegate * pDelegate);
+		void addDelegate(CCIMEDelegate* pDelegate);
 
-		bool attachDelegateWithIME(CCIMEDelegate * pDelegate);
-		bool detachDelegateWithIME(CCIMEDelegate * pDelegate);
+		bool attachDelegateWithIME(CCIMEDelegate* pDelegate);
+		bool detachDelegateWithIME(CCIMEDelegate* pDelegate);
 
-		void removeDelegate(CCIMEDelegate * pDelegate);
+		void removeDelegate(CCIMEDelegate* pDelegate);
 
 	private:
 		CCIMEDispatcher();
@@ -6461,14 +6672,15 @@ namespace cocos2d
 		virtual void didAttachWithIME() {}
 
 		virtual bool canDetachWithIME() { return false; }
-
 		virtual void didDetachWithIME() {}
 
-		virtual void insertText(const char * text, int len, cocos2d::enumKeyCodes) {CC_UNUSED_PARAM(text);CC_UNUSED_PARAM(len);}
+		virtual void insertText(const char* text, int len, cocos2d::enumKeyCodes) {CC_UNUSED_PARAM(text);CC_UNUSED_PARAM(len);}
 
 		virtual void deleteBackward() {}
 
-		virtual const char * getContentText() { return 0; }
+		virtual void deleteForward();
+
+		virtual const char* getContentText() { return 0; }
 
 		//////////////////////////////////////////////////////////////////////////
 		// keyboard show/hide notification
@@ -6477,8 +6689,6 @@ namespace cocos2d
 		virtual void keyboardDidShow(CCIMEKeyboardNotificationInfo& info)    {CC_UNUSED_PARAM(info);}
 		virtual void keyboardWillHide(CCIMEKeyboardNotificationInfo& info)   {CC_UNUSED_PARAM(info);}
 		virtual void keyboardDidHide(CCIMEKeyboardNotificationInfo& info)    {CC_UNUSED_PARAM(info);}
-
-		virtual void deleteForward();
 
 	protected:
 		CCIMEDelegate();
@@ -6604,19 +6814,11 @@ namespace cocos2d
 		CCMotionStreak();
 		virtual ~CCMotionStreak();
 
-		static CCMotionStreak* create(
-			float fade, float minSeg, float stroke, ccColor3B const& color, char const* path
-		);
-		static CCMotionStreak* create(
-			float fade, float minSeg, float stroke, ccColor3B const& color, CCTexture2D* texture
-		);
+		static CCMotionStreak* create(float fade, float minSeg, float stroke, ccColor3B const& color, char const* path);
+		static CCMotionStreak* create(float fade, float minSeg, float stroke, ccColor3B const& color, CCTexture2D* texture);
 
-		bool initWithFade(
-			float fade, float minSeg, float stroke, ccColor3B const& color, char const* path
-		);
-		bool initWithFade(
-			float fade, float minSeg, float stroke, ccColor3B const& color, CCTexture2D* texture
-		);
+		bool initWithFade(float fade, float minSeg, float stroke, ccColor3B const& color, char const* path);
+		bool initWithFade(float fade, float minSeg, float stroke, ccColor3B const& color, CCTexture2D* texture);
 
 		void tintWithColor(ccColor3B colors);
 
@@ -6697,6 +6899,10 @@ namespace cocos2d
 		float m_fRepeatTime;
 		// @note RobTop Addition
 		bool m_idk;
+		#if BROMAIDA_GD_VERSION >= 22090
+		// @note RobTop Addition
+		CCPoint m_tOriginPosition;
+		#endif
 		// @note RobTop Addition
 		CC_SYNTHESIZE_NV(float, m_fMaxSeg, M_fMaxSeg);
 		// @note RobTop Addition
@@ -6704,7 +6910,6 @@ namespace cocos2d
 		// @note RobTop Addition
 		CCPoint m_tPositionR;
 	};
-
 
 	// @note RobTop Addition
 	class CCLightning : public CCNode, public CCRGBAProtocol {
@@ -6733,13 +6938,13 @@ namespace cocos2d
 		unsigned char getDisplayedOpacity();
 		void setOpacity(unsigned char);
 		void updateDisplayedOpacity(unsigned char);
-		bool isCascadeColorEnabled();
+		bool isCascadeOpacityEnabled();
 		void setCascadeOpacityEnabled(bool);
 		ccColor3B const& getColor();
 		ccColor3B const& getDisplayedColor();
 		void setColor(ccColor3B const&);
 		void updateDisplayedColor(ccColor3B const&);
-		bool isCascadeOpacityEnabled();
+		bool isCascadeColorEnabled();
 		void setCascadeColorEnabled(bool);
 
 	protected:
@@ -6765,6 +6970,52 @@ namespace cocos2d
 		bool m_opacityModifyEnabled;
 	};
 
+	// @note RobTop Addition
+	class CCSpriteExtra : public CCSprite {
+	public:
+		CCSpriteExtra() : m_fXOffset(0.0f), m_fYOffset(0.0f) {}
+
+		inline float getXOffset() const { return m_fXOffset; }
+		inline float getYOffset() const { return m_fYOffset; }
+
+		inline void setXOffset(float offset) { m_fXOffset = offset; }
+		inline void setYOffset(float offset) { m_fYOffset = offset; }
+
+	protected:
+		float m_fXOffset;
+		float m_fYOffset;
+	};
+
+	// @note RobTop Addition
+	class CCFontSprite : public CCSpriteExtra {
+	public:
+		CCFontSprite()
+		: m_bUseInstant(false)
+		, m_fInstantTime(0.0f)
+		, m_fDelay(0.0f)
+		, m_fShakesPerSecond(0.0f)
+		, m_fShakeIntensity(0.0f)
+		, m_fShakeElapsed(0.0f)
+		, m_nShakeIndex(0)
+		#if BROMAIDA_GD_VERSION >= 22090
+		, m_nCharIndex(0)
+		#endif
+		{}
+		virtual ~CCFontSprite() {}
+
+	public:
+		bool m_bUseInstant;
+		float m_fInstantTime;
+		float m_fDelay;
+		float m_fShakesPerSecond;
+		float m_fShakeIntensity;
+		float m_fShakeElapsed;
+		int m_nShakeIndex;
+		CCPoint m_obShakePosition;
+		#if BROMAIDA_GD_VERSION >= 22090
+		int m_nCharIndex;
+		#endif
+	};
 
 	// extension
 	namespace extension
@@ -6954,6 +7205,8 @@ namespace cocos2d
 			std::string         _errorBuffer;       /// if _responseCode != 200, please read _errorBuffer to find the reason
 		};
 
+		class CCThreadPool;
+
 		class CCHttpClient : public CCObject
 		{
 		public:
@@ -6978,6 +7231,10 @@ namespace cocos2d
 			std::size_t availableThreadCount();
 
 		private:
+			#if BROMAIDA_GD_VERSION >= 22090
+			// @note RobTop Addition
+			CCThreadPool* _threadPool;
+			#endif
 			int _timeoutForConnect;
 			int _timeoutForRead;
 
