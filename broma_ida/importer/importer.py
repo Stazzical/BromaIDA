@@ -82,7 +82,6 @@ class BromaImporter:
     # these are hard-coded for GD because we can't parse headers to find out their triviality
     _nontrivials: set[str] = {"cocos2d::CCPoint", "cocos2d::CCSize"}
     """Non-trivially copyable class types passed to SignatureApplier."""
-    _types_before: set[str] | None = None
     _groups: dict[int, list[Binding]]
 
     has_types: bool = False
@@ -210,7 +209,7 @@ class BromaImporter:
 
             self.classes[broma_class.name] = broma_class
 
-    def parse_broma(self) -> None:
+    def parse_bromas(self) -> None:
         """
         Parses the Broma files as classes and bindings,
         then also imports the methods and members through
@@ -802,24 +801,8 @@ class BromaImporter:
             "declarations, then import again. The full list is in the log output window."
         )
 
-    def _pre_import_types(self) -> None:
-        """Pre-import types hook"""
-        # for future reference: deleting all old BromaIDA types to
-        # create a "clean slate" can potentially mess up the IDB,
-        # and the procedure done by the STL stub verification
-        # is already a robust solution
-        # although, the plugin does run on main thread,
-        # which blocks IDA auto-analysis from repropagating type information
-        # but the risk still remains.
-        self._types_before = dirtree.linked_type_names()
-
-    def _post_import_types(self) -> int:
-        """
-        Post-import types hook.
-
-        Returns:
-            int: Number of new types that ended up in the BromaIDA folders.
-        """
+    def _organize_types(self, before: set[str] | None) -> int:
+        """Files owned types under the BromaIDA dirtree folder."""
         adopted = dirtree.adopt_orphaned_types(til_type_names())
         if adopted:
             print(f"[-] BromaImporter: Restored {adopted} types that had lost their dirtree entry.")
@@ -828,16 +811,20 @@ class BromaImporter:
             class_folders=self._type_folders(),
             declared=self._codegen.declared_types,
             stl_primaries=verify.stub_member_type_names(self._graph.stl_type_definitions),
-            before=self._types_before,
+            before=before,
         )
         for line in dirtree.summarize(report):
             print(line)
 
-        self._types_before = None
+        return report.moved
+
+    def _post_import_types(self) -> int:
+        """Post-import types hook."""
+        moved = self._organize_types(None)
         resolve_type_tinfo.cache_clear()
         # census is taken before SignatureApplier would create forward-declarations of its own
         self._census = verify.take_census(self._graph.class_order)
-        return report.moved
+        return moved
 
     def _import_types(self, types_file: Path, parser_name: str, retried: bool = False) -> bool:
         """
@@ -865,10 +852,13 @@ class BromaImporter:
         set_c_header_path(pathsep.join(str(d) for d in self._stl_dirs))
 
         with self._handler.progress("Importing types..."):
-            self._pre_import_types()
-            parse_result = parse_decls_with_parser(
-                parser_name, None, types_file.as_posix(), True
-            )
+            before = set(til_type_names())
+            try:
+                parse_result = parse_decls_with_parser(
+                    parser_name, None, types_file.as_posix(), True
+                )
+            finally:
+                self._organize_types(before)
 
         if parse_result == -1:
             self._handler.warn(
@@ -957,7 +947,6 @@ class BromaImporter:
         self._entry_path = Path()
         self._census = None
         self._groups = {}
-        self._types_before = None
 
         resolve_type_tinfo.cache_clear()
         self.has_types = False

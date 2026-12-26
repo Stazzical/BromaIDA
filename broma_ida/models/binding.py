@@ -207,7 +207,6 @@ class FunctionSignature:
 
     def _comparison_key(self) -> tuple:
         return (
-            self.class_name,
             self.name,
             tuple(p.type for p in self.parameters),
             self.is_const,

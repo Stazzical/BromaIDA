@@ -1,4 +1,4 @@
-#ifdef BROMAIDA_IS_PLATFORM_ANDROID
+#if BROMAIDA_IS_PLATFORM_ANDROID
 #include <stdarg.h>
 #else
 using va_list = char*;

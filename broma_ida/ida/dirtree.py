@@ -344,14 +344,15 @@ def vtable_owner(name: str, names) -> str | None:
 
 
 def claim_vtables(plan: DirtreePlan) -> None:
-    for name in plan.unclaimed():
+    # no mind if we claim vtable types for classes we own anyway
+    for name in plan.names:
         owner = vtable_owner(name, plan.names)
-        if owner is None:
+        if owner is None or not plan.owned(owner):
             continue
 
         owner_folder = plan.target.get(owner)
         folder = VTABLES_FOLDER if owner_folder is None else f"{VTABLES_FOLDER}/{_top(owner_folder)}"
-        plan.claim(name, folder, "vtable")
+        plan.claim(name, folder, "vtable", ours=True)
 
 
 def claim_nested(plan: DirtreePlan) -> None:
