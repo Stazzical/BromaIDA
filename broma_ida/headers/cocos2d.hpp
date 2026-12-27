@@ -313,12 +313,14 @@ public:
 
 // uthash
 struct UT_hash_handle;
+
 typedef struct UT_hash_bucket {
 	struct UT_hash_handle *hh_head;
 	unsigned count;
 	unsigned expand_mult;
 
 } UT_hash_bucket;
+
 typedef struct UT_hash_table {
 	UT_hash_bucket *buckets;
 	unsigned num_buckets, log2_num_buckets;
@@ -357,10 +359,12 @@ typedef struct UT_hash_handle {
    unsigned hashv;                   /* result of hash-fcn(key)        */
 } UT_hash_handle;
 
+
 // not here because they are used extensively (?)
 #include "cocos2d_geometry.hpp"
 
-// some idiot put this outside the cocos namespace
+
+// some idiot had put this outside the cocos namespace
 enum ResolutionPolicy
 {
 	kResolutionExactFit,
@@ -374,8 +378,6 @@ enum ResolutionPolicy
 
 namespace cocos2d
 {
-	// not in cocos2d, blame geode
-	// 2.2 additions
 	struct ParticleStruct
 	{
 		int TotalParticles;
@@ -1346,17 +1348,14 @@ namespace cocos2d
 	typedef unsigned char CC_XML_CHAR;
 
 	#ifdef BROMAIDA_PLATFORM_WINDOWS
-	// CCObject has single inheritance, so MSVC uses the 8-byte member-function-pointer representation
-	// however, IDA's type library still treats these types as the larger multiple-inheritance form
-	// so we declare these as plain function pointers on Windows to make IDA correctly see them as 8 bytes
-	typedef void (BROMAIDA_CDECL *SEL_SCHEDULE)(float);
-	typedef void (BROMAIDA_CDECL *SEL_CallFunc)();
-	typedef void (BROMAIDA_CDECL *SEL_CallFuncN)(CCNode*);
-	typedef void (BROMAIDA_CDECL *SEL_CallFuncND)(CCNode*, void*);
-	typedef void (BROMAIDA_CDECL *SEL_CallFuncO)(CCObject*);
-	typedef void (BROMAIDA_CDECL *SEL_MenuHandler)(CCObject*);
-	typedef void (BROMAIDA_CDECL *SEL_EventHandler)(CCEvent*);
-	typedef int  (BROMAIDA_CDECL *SEL_Compare)(CCObject*);
+	typedef void (BROMAIDA_THISCALL *SEL_SCHEDULE)(CCObject* _this, float);
+	typedef void (BROMAIDA_THISCALL *SEL_CallFunc)(CCObject* _this);
+	typedef void (BROMAIDA_THISCALL *SEL_CallFuncN)(CCObject* _this, CCNode*);
+	typedef void (BROMAIDA_THISCALL *SEL_CallFuncND)(CCObject* _this, CCNode*, void*);
+	typedef void (BROMAIDA_THISCALL *SEL_CallFuncO)(CCObject* _this, CCObject*);
+	typedef void (BROMAIDA_THISCALL *SEL_MenuHandler)(CCObject* _this, CCObject*);
+	typedef void (BROMAIDA_THISCALL *SEL_EventHandler)(CCObject* _this, CCEvent*);
+	typedef int  (BROMAIDA_THISCALL *SEL_Compare)(CCObject* _this, CCObject*);
 	#else
 	typedef void (CCObject::*SEL_SCHEDULE)(float);
 	typedef void (CCObject::*SEL_CallFunc)();
@@ -7090,12 +7089,21 @@ namespace cocos2d
 		};
 		typedef unsigned int CCControlState;
 
+		#ifdef BROMAIDA_PLATFORM_WINDOWS
+		typedef void (BROMAIDA_THISCALL *SEL_CCControlHandler)(CCObject* _this, CCObject*, CCControlEvent);
+		#else
 		typedef void (CCObject::*SEL_CCControlHandler)(CCObject*, CCControlEvent);
+		#endif
 
 		// http stuff
 		class CCHttpClient;
 		class CCHttpResponse;
+
+		#ifdef BROMAIDA_PLATFORM_WINDOWS
+		typedef void (BROMAIDA_THISCALL *SEL_HttpResponse)(CCObject* _this, CCHttpClient* client, CCHttpResponse* response);
+		#else
 		typedef void (CCObject::*SEL_HttpResponse)(CCHttpClient* client, CCHttpResponse* response);
+		#endif
 
 		class CCHttpRequest : public CCObject
 		{

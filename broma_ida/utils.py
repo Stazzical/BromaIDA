@@ -372,12 +372,12 @@ class STLUtils:
     """STL utilities."""
 
     STL_EXPANSION_MAP: Final = {
-        "std::map": "std::map<{0}, {1}, std::less<{0}>, std::allocator<std::pair<const {0}, {1}>>>",  # noqa: E501
+        "std::map": "std::map<{0}, {1}, std::less<{0}>, std::allocator<std::pair<const {0}, {1}>>>",
         "std::unordered_map":
-            "std::unordered_map<{0}, {1}, std::hash<{0}>, std::equal_to<{0}>, std::allocator<std::pair<const {0}, {1}>>>",  # noqa: E501
+            "std::unordered_map<{0}, {1}, std::hash<{0}>, std::equal_to<{0}>, std::allocator<std::pair<const {0}, {1}>>>",
         "std::vector": "std::vector<{0}, std::allocator<{0}>>",
         "std::set": "std::set<{0}, std::less<{0}>, std::allocator<{0}>>",
-        "std::unordered_set": "std::unordered_set<{0}, std::hash<{0}>, std::equal_to<{0}>, std::allocator<{0}>>",  # noqa: E501
+        "std::unordered_set": "std::unordered_set<{0}, std::hash<{0}>, std::equal_to<{0}>, std::allocator<{0}>>",
         "std::list": "std::list<{0}, std::allocator<{0}>>",
         "std::deque": "std::deque<{0}, std::allocator<{0}>>",
 
@@ -385,7 +385,7 @@ class STLUtils:
         "std::pair": "std::pair<{0}, {1}>",
 
         # not really a templated type, but whatever
-        "std::string": "std::basic_string<char, std::char_traits<char>, std::allocator<char>>"  # noqa: E501
+        "std::string": "std::basic_string<char, std::char_traits<char>, std::allocator<char>>"
     }
     """Dictionary of STL types to their expanded forms."""
 
@@ -413,7 +413,7 @@ class STLUtils:
 
         Returns:
             STLNode
-        """  # noqa: E501
+        """
         stl_t = stl_t.strip()
         if stl_t == "":
             return STLNode("", "", ptr="")
@@ -423,9 +423,9 @@ class STLUtils:
             ptr = stl_t[-1] + ptr
             stl_t = stl_t[:-1].rstrip()
 
-        const = "const" if stl_t.startswith("const ") else ""
+        const = "const" if stl_t.startswith("const ") or stl_t.endswith(" const") else ""
         if const:
-            stl_t = stl_t[len("const "):].lstrip()
+            stl_t = stl_t.removeprefix("const ").removesuffix(" const").strip()
 
         stripped = CppUtils.strip_crp(stl_t)
         if "std::" not in stl_t or "<" not in stl_t or stripped == "std::string":

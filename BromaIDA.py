@@ -183,7 +183,7 @@ def on_import(form: MainForm, code: int = 0):
         state = IDBState()
         state.set_data("import.count", state.get_data("import.count", 0) + 1)
 
-        broma_importer.parse_broma()
+        broma_importer.parse_bromas()
         broma_importer.import_into_idb()
 
         # TODO: make this more verbose with proper post-action reports

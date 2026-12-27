@@ -328,10 +328,11 @@ def claim_stl_primaries(plan: DirtreePlan, names: Iterable[str]) -> None:
 
 # vtbl types created by the clang parser
 def vtable_owner(name: str, names) -> str | None:
-    if not name.endswith("_vtbl"):
+    base = name.removesuffix("_layout")
+    if not base.endswith("_vtbl"):
         return None
 
-    stem = name[:-5]
+    stem = base.removesuffix("_vtbl")
     if stem in names:
         return stem
 

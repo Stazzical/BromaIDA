@@ -598,7 +598,7 @@ class SignatureApplier:
             return f"flags (IDA {have:#x}, expected {want:#x})"
 
         if not same_declared_type(function.rettype, proto.rettype):
-            return f"rettype (IDA '{function.rettype}' vs expected '{proto.rettype}')"
+            return f"rettype (IDA '{function.rettype}', expected '{proto.rettype}')"
 
         actual = list(function)
         for got, expected in zip(actual, proto.args):
@@ -615,7 +615,7 @@ class SignatureApplier:
                 continue
 
             if not same_declared_type(got.type, expected.type):
-                return f"param type (IDA '{got.type}' vs expected '{expected.type}')"
+                return f"param type (IDA '{got.type}', expected '{expected.type}')"
 
             if got.flags & _MANAGED_FAI != expected.flags:
                 return (
@@ -625,10 +625,10 @@ class SignatureApplier:
 
             # if Broma parameter name is not auto-generated and IDA parameter name mismatches
             if AUTO_NAME_RE.fullmatch(expected.name) is None and got.name != expected.name:
-                return f"param name (IDA '{got.name}' vs Broma '{expected.name}')"
+                return f"param name (IDA '{got.name}', Broma '{expected.name}')"
 
         if len(actual) != len(proto.args):
-            return f"param count (IDA {len(actual)} vs expected {len(proto.args)})"
+            return f"param count (IDA {len(actual)}, expected {len(proto.args)})"
 
         return None
 

@@ -5,6 +5,7 @@ using va_list = char*;
 #endif
 
 #include <cstddef> // IWYU pragma: keep
+#include <cstdlib> // IWYU pragma: keep
 #include <array> // IWYU pragma: keep
 #include <utility> // IWYU pragma: keep
 #include <tuple> // IWYU pragma: keep

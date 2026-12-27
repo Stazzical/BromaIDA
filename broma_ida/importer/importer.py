@@ -82,7 +82,9 @@ class BromaImporter:
     # these are hard-coded for GD because we can't parse headers to find out their triviality
     _nontrivials: set[str] = {"cocos2d::CCPoint", "cocos2d::CCSize"}
     """Non-trivially copyable class types passed to SignatureApplier."""
+    _types_organized: bool
     _groups: dict[int, list[Binding]]
+    """Any Binding bound to the same address, both freestanding functions and class methods."""
 
     has_types: bool = False
     """Do types exist on the running IDB?"""
@@ -265,7 +267,7 @@ class BromaImporter:
                         )
             else:
                 print(
-                    "[-] BromaImporter: Hash check disabled. "
+                    "[-] BromaImporter: Types digest hash check disabled. "
                     "Proceeding with type import."
                 )
 
@@ -816,15 +818,17 @@ class BromaImporter:
         for line in dirtree.summarize(report):
             print(line)
 
+        self._types_organized = True
         return report.moved
 
-    def _post_import_types(self) -> int:
+    def _post_import_types(self) -> None:
         """Post-import types hook."""
-        moved = self._organize_types(None)
+        if not self._types_organized:
+            self._organize_types(None)
+
         resolve_type_tinfo.cache_clear()
         # census is taken before SignatureApplier would create forward-declarations of its own
         self._census = verify.take_census(self._graph.class_order)
-        return moved
 
     def _import_types(self, types_file: Path, parser_name: str, retried: bool = False) -> bool:
         """
@@ -946,6 +950,7 @@ class BromaImporter:
         self._headers_path = Path()
         self._entry_path = Path()
         self._census = None
+        self._types_organized = False
         self._groups = {}
 
         resolve_type_tinfo.cache_clear()
