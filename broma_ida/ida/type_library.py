@@ -18,10 +18,18 @@ from ida_typeinf import (
 )
 
 from broma_ida.ida import dirtree
-from broma_ida.utils import STLNode, STLUtils
+from broma_ida.utils import CppUtils, STLNode, STLUtils
 
 if TYPE_CHECKING:
+    from broma_ida.codegen.class_graph import STLTypeDefinitions
     from broma_ida.models.argtype import ArgType
+
+
+# since some STL implementations would change the naming of STL types
+# (e.g. headers from Android NDK), we fetch and store the names
+# using our STL stubs that are already imported into the type library
+_stl_names: dict[str, str] = {}
+"""Broma spelling of an STL type -> its name in this IDB."""
 
 
 _CLASS_NAME_RE = compile(r"^[A-Za-z_]\w*(::[A-Za-z_]\w*)*$")
@@ -165,6 +173,37 @@ def resolve_bare_type(name: str, allow_forward_decl: bool = False) -> ida_tinfo_
     return probe
 
 
+def load_stl_names(defs: "STLTypeDefinitions | None" = None) -> None:
+    """
+    Learns how this IDB names STL types from the imported stubs.
+
+    Args:
+        defs: (STLTypeDefinitions | None): If None,
+            wipes the saved names and type caches.
+    """
+    _stl_names.clear()
+    resolve_type_tinfo.cache_clear()
+    if defs is None:
+        return
+
+    for stub in (defs.ptr, defs.value):
+        tif = get_type_info(stub.class_name)
+        udt = ida_udt_type_data_t()
+        if tif is None or not tif.get_udt_details(udt):
+            continue
+
+        types = {m.name: m.type for m in udt}
+        for member in stub.members:
+            if member.name not in types:
+                continue
+
+            # get the actual type name in typedef chains
+            name = types[member.name].get_final_type_name()
+            if name:
+                key = CppUtils.strip_crp(CppUtils.normalize_type(member.type))
+                _stl_names[key] = name
+
+
 @cache
 def resolve_type_tinfo(arg: "ArgType") -> ida_tinfo_t | None:
     """
@@ -177,10 +216,11 @@ def resolve_type_tinfo(arg: "ArgType") -> ida_tinfo_t | None:
     Returns:
         ida_typeinf.tinfo_t | None
     """
-    bare_name = (
-        arg.stripped_expanded_type if arg.is_stl
-        else arg.stripped_type
-    )
+    if arg.is_stl:
+        key = CppUtils.strip_crp(arg.type)
+        bare_name = _stl_names.get(key, arg.stripped_expanded_type)
+    else:
+        bare_name = arg.stripped_type
     by_ref = arg.is_ptr_or_ref
     base = resolve_bare_type(bare_name, allow_forward_decl=by_ref)
 

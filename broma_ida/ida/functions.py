@@ -530,6 +530,10 @@ class SignatureApplier:
         else:
             # process the return type, then decide if we need a __return_ptr argument applied
             rettype = self._resolve(ret, "return type")
+            if not ret.is_ptr_or_ref:
+                rettype = ida_tinfo_t(rettype)
+                # IDA's create_func drops const from by-value return types
+                rettype.clr_const()
 
             shape = self._shapes.by_value(ret, rettype)
             if shape is not None and class_abi.returns_via_hidden_pointer(shape):

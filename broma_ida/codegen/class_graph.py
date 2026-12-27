@@ -1,9 +1,9 @@
 from collections import Counter
 from dataclasses import dataclass, field
 from functools import cached_property
-from typing import Container
+from typing import Container, Iterable
 
-from pybroma import Class
+from pybroma import Class, Function
 
 from broma_ida.constants import BROMA_PLATFORMS
 from broma_ida.models.argtype import RetType
@@ -71,6 +71,7 @@ class ClassGraph:
     _classes: dict[str, Class]
     _platform: BROMA_PLATFORMS
     _info: dict[str, "ClassGraph._ClassInfo"]
+    _freefunc_type_refs: dict[str, list[tuple[str, bool, bool]]]
     _bases: dict[str, list[str]]
     _namespace_only: set[str]
 
@@ -97,11 +98,24 @@ class ClassGraph:
         """normalized_type -> [(stripped_leaf_type, is_by_value, is_from_function), ...]"""
 
 
-    def __init__(self, classes: dict[str, Class], platform: BROMA_PLATFORMS):
+    def __init__(
+        self,
+        classes: dict[str, Class],
+        platform: BROMA_PLATFORMS,
+        functions: Iterable[Function] = ()
+    ):
         self._classes = classes
         self._platform = platform
 
         self._info = {}
+        self._freefunc_type_refs: dict[str, list[tuple[str, bool, bool]]] = {}
+
+        # check freestanding functions for STL types
+        for func in functions:
+            proto = func.prototype
+            for t in (proto.ret, *(arg_t for _, arg_t in proto.args)):
+                self._add_type_ref(self._freefunc_type_refs, t.name, from_func=True)
+
         self._bases = {
             name: list(cls.superclasses_for(platform))
             for name, cls in classes.items()
@@ -146,6 +160,27 @@ class ClassGraph:
 
         self._emit_order()
 
+    @staticmethod
+    def _add_type_ref(
+        type_refs: dict[str, list[tuple[str, bool, bool]]],
+        raw: str,
+        from_func: bool = False
+    ):
+        normalized = CppUtils.normalize_type(raw)
+        if normalized in type_refs:
+            return
+
+        if "std::" in normalized:
+            type_refs[normalized] = [
+                (leaf, by_value, from_func)
+                for leaf, by_value in STLUtils.stl_value_types(normalized)
+            ]
+        else:
+            bare = CppUtils.strip_crp(normalized)
+            if bare:
+                by_value = "*" not in normalized and "&" not in normalized
+                type_refs[normalized] = [(bare, by_value, from_func)]
+
     def _build_class_info(
         self,
         name: str,
@@ -158,31 +193,14 @@ class ClassGraph:
         info = ClassGraph._ClassInfo(name=name)
         seen_sigs: set[FunctionSignature] = set()
 
-        def process_type(raw: str, from_func: bool = False):
-            normalized = CppUtils.normalize_type(raw)
-            if normalized in info.type_refs:
-                return
-
-            if "std::" in normalized:
-                info.type_refs[normalized] = list(
-                    (type, by_value, from_func)
-                    for type, by_value
-                    in STLUtils.stl_value_types(normalized)
-                )
-            else:
-                bare = CppUtils.strip_crp(normalized)
-                if bare:
-                    by_value = "*" not in normalized and "&" not in normalized
-                    info.type_refs[normalized] = [(bare, by_value, from_func)]
-
         for f in cls.fields:
             ff = f.getAsFunctionBindField()
             mf = f.getAsMemberField()
 
             if ff is not None:
-                process_type(ff.prototype.ret.name, from_func=True)
+                self._add_type_ref(info.type_refs, ff.prototype.ret.name, from_func=True)
                 for _, arg_t in ff.prototype.args:
-                    process_type(arg_t.name, from_func=True)
+                    self._add_type_ref(info.type_refs, arg_t.name, from_func=True)
 
                 # lowkey don't need *all* of them
                 ff_sig = FunctionSignature.from_field(name, ff, self._platform)
@@ -195,7 +213,7 @@ class ClassGraph:
                 if ff.prototype.is_virtual:
                     info.own_virtuals.append(ff_sig)
             elif mf is not None:
-                process_type(mf.type.name)
+                self._add_type_ref(info.type_refs, mf.type.name)
 
         return info
 
@@ -334,6 +352,32 @@ class ClassGraph:
 
         return fwd_needed
 
+    @property
+    def stl_forward_declarations(self) -> set[str]:
+        """
+        All by-pointer referenced types extracted
+        from within STL types. Primarily used for
+        emitting forward-declarations.
+
+        Returns:
+            set[str]
+        """
+        return self._stl_derived[0]
+
+    @property
+    def stl_type_definitions(self) -> "STLTypeDefinitions":
+        """
+        Retrieve the unexpanded STL types needed to be
+        defined in two stub dummy classes under a
+        `STLTypeDefinitions` instance:
+        - Member/function types used by reference (__BromaSTLTypesPtr)
+        - Member/function types used by value (__BromaSTLTypesValue)
+
+        Returns:
+            STLTypeDefinitions
+        """
+        return self._stl_derived[1]
+
     @cached_property
     def _stl_derived(self) -> tuple[set[str], "STLTypeDefinitions"]:
         """
@@ -347,8 +391,11 @@ class ClassGraph:
         seen_members: set[str] = set()
         idx = 0
 
-        for info in self._info.values():
-            for type_str, entries in info.type_refs.items():
+        all_refs = [info.type_refs for info in self._info.values()]
+        all_refs.append(self._freefunc_type_refs)
+
+        for type_refs in all_refs:
+            for type_str, entries in type_refs.items():
                 if "std::" not in type_str:
                     continue
 
@@ -376,34 +423,6 @@ class ClassGraph:
                 target.members.append(member)
 
         return stl_fwd_needed, STLTypeDefinitions(ptr, value)
-
-    @property
-    def stl_forward_declarations(self) -> set[str]:
-        """
-        All by-pointer referenced types extracted
-        from within STL types. Primarily used for
-        emitting forward-declarations.
-
-        Returns:
-            set[str]
-        """
-        return self._stl_derived[0]
-
-    @property
-    def stl_type_definitions(self) -> "STLTypeDefinitions":
-        """
-        Retrieve the unexpanded STL types needed to be
-        defined in two stub dummy classes under a
-        `STLTypeDefinitions` instance:
-        - Member/function types used by reference
-        - Member/function types used by value
-
-        Returns:
-            STLTypeDefinitions: Contains two `STLStubDefinition`
-                instances with names "__BromaSTLTypesPtr"
-                and "__BromaSTLTypesValue".
-        """
-        return self._stl_derived[1]
 
     def get_broken_overrides(
         self, class_name: str

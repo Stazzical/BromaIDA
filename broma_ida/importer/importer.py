@@ -42,7 +42,7 @@ from broma_ida.ida.parser import (
 from broma_ida.ida.type_library import (
     TypeState,
     resolve_type_tinfo, delete_types,
-    til_type_names
+    load_stl_names, til_type_names
 )
 from broma_ida.ida.functions import (
     get_function_info,
@@ -123,7 +123,8 @@ class BromaImporter:
 
         self._graph = ClassGraph(
             self.classes,
-            self._binary.platform
+            self._binary.platform,
+            self._root.functions
         )
         base = self._entry_path.resolve().parent
         for chain in self._graph.issues.cycles:
@@ -826,7 +827,7 @@ class BromaImporter:
         if not self._types_organized:
             self._organize_types(None)
 
-        resolve_type_tinfo.cache_clear()
+        load_stl_names(self._graph.stl_type_definitions)
         # census is taken before SignatureApplier would create forward-declarations of its own
         self._census = verify.take_census(self._graph.class_order)
 
@@ -953,7 +954,7 @@ class BromaImporter:
         self._types_organized = False
         self._groups = {}
 
-        resolve_type_tinfo.cache_clear()
+        load_stl_names()
         self.has_types = False
         self.types_imported = False
         self.bindings = {}
