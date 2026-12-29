@@ -154,6 +154,22 @@ _GROUPS: tuple[SettingsGroup, ...] = (
                 "Overwriting types may potentially silently fail.",
             ),
             SettingDefinition(
+                "use_gd_headers",
+                "rUseGDHeaders",
+                True,
+                "Use Bundled Geometry Dash Headers",
+                "Include the bundled Cocos2d-x, FMOD and helper headers.\n"
+                "Turn off for targets other than Geometry Dash.",
+            ),
+            SettingDefinition(
+                "include_gd_enums",
+                "rIncludeGDEnums",
+                True,
+                "Include Geode Enums.hpp",
+                "Include the enums from Geode's Enums.hpp in imported types.\n"
+                "Turn off if your Broma files don't use them.",
+            ),
+            SettingDefinition(
                 "use_new_clang",
                 "rUseNewClang",
                 False,

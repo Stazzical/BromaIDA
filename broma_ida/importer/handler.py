@@ -1,5 +1,6 @@
-from dataclasses import dataclass
 from contextlib import AbstractContextManager, nullcontext
+from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Literal, Mapping, Sequence
 
 from broma_ida.data import storage
@@ -70,6 +71,10 @@ class ImportHandler:
 
     def name_taken(self, ea: int, owner_ea: int, name: str) -> bool:
         return False
+
+    def locate_enums(self, expected: Path) -> Path | Literal["skip"] | None:
+        """Asked when Enums.hpp is missing. None means there is no answer."""
+        return "skip"
 
 
 class SimpleImportHandler(ImportHandler):

@@ -188,10 +188,9 @@ def on_import(form: MainForm, code: int = 0):
 
         # TODO: make this more verbose with proper post-action reports
         SimplePopup(
-            "Finished importing "
-            f"{binfo.profile.printable} "
-            f"bindings {'and types ' if broma_importer.has_types else ''}"
-            "from Broma files.",
+            f"Finished importing {binfo.profile.printable} bindings "
+            f"{'and types ' if broma_importer.has_types else ''}"
+            "from the Broma file.",
             "OK"
         ).show()
     except ImportFailed as e:

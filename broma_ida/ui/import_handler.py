@@ -1,7 +1,8 @@
+from pathlib import Path
 from typing import Literal, Sequence
 
 from ida_kernwin import (
-    warning as ida_warning,
+    warning as ida_warning, ask_file,
     ASKBTN_BTN1, ASKBTN_BTN2, ASKBTN_BTN3,
 )
 
@@ -11,6 +12,8 @@ from broma_ida.importer.handler import (
 )
 
 from broma_ida.ida.env import to_rva
+
+from broma_ida.metadata import PLUGIN_NAME
 
 from broma_ida.ui.temp_jump_to_address import TempJumpToAddress
 from broma_ida.ui.ask_popup import AskPopup
@@ -182,3 +185,26 @@ class IDAImportHandler(SimpleImportHandler):
             "Overwrite", "Keep",
             icon="WARNING"
         ).show() == ASKBTN_BTN1
+
+    def locate_enums(self, expected: Path) -> Path | Literal["skip"]:
+        while True:
+            choice = AskPopup(
+                f"Couldn't find Geode's Enums.hpp at:\n{expected}\n\n"
+                "Would you like to locate the file?",
+                "Browse", "Skip Enums", "Cancel Import",
+                icon="WARNING"
+            ).show()
+
+            if choice == ASKBTN_BTN2:
+                return "skip"
+            if choice != ASKBTN_BTN1:
+                self.warn(
+                    f"{PLUGIN_NAME} was unable to locate Enums.hpp at:\n"
+                    f"{expected}\n\n"
+                    "Aborting..."
+                )
+                raise ImportCancelled
+
+            # closing the file picker goes back to the popup
+            if picked := ask_file(False, "*.hpp", "Select Geode's Enums.hpp"):
+                return Path(picked)

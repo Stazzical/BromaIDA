@@ -24,16 +24,11 @@
 	OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 	THE SOFTWARE.
 
-	Modified by SpaghettDev
+	Modified by SpaghettDev & Stazzical
  ****************************************************************************/
 
 // based on geode-sdk/geode#4cd3dbdd717874b5d3fad47e5af2f684be998acd
 
-// #include <cstdint>
-// #include <climits>
-// #include <cctype>
-
-#include "stl_includes.hpp"
 #include "plat_incl.hpp"
 #include "kazmath.hpp"
 

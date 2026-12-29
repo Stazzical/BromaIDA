@@ -2,6 +2,7 @@ from hashlib import sha256
 from os import PathLike, pathsep
 from pathlib import Path
 from time import perf_counter
+from typing import NoReturn
 
 from ida_funcs import (
     get_func, add_func,
@@ -145,6 +146,10 @@ class BromaImporter:
         )
         self._state = IDBState()
 
+    def _fail(self, message: str, error: str = "") -> NoReturn:
+        self._handler.warn(message)
+        raise ImportFailed(message if error == "" else error)
+
     def _load_root(self) -> None:
         try:
             self._root = Root(str(self._entry_path))
@@ -153,8 +158,10 @@ class BromaImporter:
             more = f"\n... and {len(e.messages) - 5} more" if len(e.messages) > 5 else ""
             # note: we're not really gonna offload fatal fails to the handler yet
             # because that's a lot of overkill to design right now
-            self._handler.warn(f"Couldn't parse '{self._entry_path.name}':\n\n{shown}{more}")
-            raise ImportFailed(f"unable to parse the input Broma file '{self._entry_path.name}'")
+            self._fail(
+                f"Couldn't parse '{self._entry_path.name}':\n\n{shown}{more}",
+                f"unable to parse the input Broma file '{self._entry_path.name}'"
+            )
 
     def _load_broma_classes(self) -> None:
         """
@@ -243,7 +250,24 @@ class BromaImporter:
 
             # generate the header first and compute its digest,
             # for checking to avoid redundant re-import
-            types_file = self._codegen.write()
+            enums_path = self._resolve_enums()
+            try:
+                types_file = self._codegen.write(
+                    self._handler.option("use_gd_headers"), enums_path
+                )
+            except (OSError, ValueError) as e:
+                self._fail(
+                    f"Couldn't generate the types header file:\n{e}",
+                    f"unable to generate the codegen types header file '{self._entry_path.name}'"
+                )
+
+            if enums_path is not None:
+                # saved only once the file has been read successfully
+                self._state.set_data(
+                    "enums.location",
+                    [str(self._entry_path.resolve().parent), str(enums_path)]
+                )
+
             types_digest = self._compute_types_digest(types_file, parser_name) # type: ignore
 
             if not self._handler.option("disable_input_hash_check"):
@@ -312,6 +336,35 @@ class BromaImporter:
             f"and {len(self._root.sources)} Broma files "
             f"from {str(self._entry_path)}"
         )
+
+    def _resolve_enums(self) -> Path | None:
+        if not self._handler.option("include_gd_enums"):
+            return None
+
+        bro_dir = self._entry_path.resolve().parent
+        expected = bro_dir.parent / "include/Geode/Enums.hpp"
+        if expected.is_file():
+            return expected
+
+        # check last saved path if not found at usual location
+        saved = self._state.get_data("enums.location")
+        if saved and saved[0] == str(bro_dir) and Path(saved[1]).is_file():
+            return Path(saved[1])
+
+        answer = self._handler.locate_enums(expected)
+        # IDAImportHandler will raise ImportCancelled instead, this is a fallback
+        if answer is None:
+            self._fail(
+                f"Enums.hpp was not found at '{expected}'; Aborting...",
+                f"unable to locate Enums.hpp file at {expected}"
+            )
+
+        if answer == "skip":
+            print("[!] BromaImporter: Enum types were skipped by user for this run.")
+            return None
+
+        self._handler.info(f"{PLUGIN_NAME} will remember the\nchosen file for future re-imports.")
+        return answer
 
     def import_into_idb(self) -> None:
         """
@@ -796,12 +849,17 @@ class BromaImporter:
             more = f"\n  ... and {len(lines) - 5} more" if len(lines) > 5 else ""
             return f"{title}\n  " + "\n  ".join(lines[:5]) + more + "\n\n"
 
+        sources = (
+            "Broma files or bundled headers"
+            if self._handler.option("use_gd_headers")
+            else "Broma files (bundled GD headers are off)"
+        )
         return (
             "Types import was skipped because the input can't produce valid types.\n\n"
-            + section("Base classes not defined in the Broma files or bundled headers (<- inherited by):", unknown_lines)
+            + section(f"Base classes not defined in the {sources} (<- inherited by):", unknown_lines)
             + section("Virtual overrides with a conflicting return type:", conflict_lines)
-            + "Define the missing classes in the bundled headers or fix the Broma\n"
-            "declarations, then import again. The full list is in the log output window."
+            + f"Define the missing classes in the {sources}, then import again.\n"
+            "The full list of issues is in the log output window."
         )
 
     def _organize_types(self, before: set[str] | None) -> int:

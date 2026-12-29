@@ -84,9 +84,9 @@ class BromaCodegen:
         self._output_path = DIRS.user_cache_path / "codegen"
         self._output_path.mkdir(parents=True, exist_ok=True)
 
-    def write(self) -> Path:
+    def write(self, gd_headers: bool = True, enums_path: Path | None = None) -> Path:
         """
-        Dumps codegen'd classes, structs and enums
+        Dumps processed classes, structs and enums
         to the `PlatformDirs.user_cache_path` as a '.hpp' file
         named after the target platform, architecture and binary name.
 
@@ -95,6 +95,8 @@ class BromaCodegen:
         """
         self._defined_classes = set()
         self.declared_types = {}
+        self._enums_count = 0
+        self._header_classes_count = 0
         stl_defs = self._graph.stl_type_definitions
 
         binary_name = self._binary.stem
@@ -116,18 +118,22 @@ class BromaCodegen:
             # Set up ready-made definitions for the header parser
             # _copy also populates _defined_classes from these files
 
-            # Geode's "SeedValue" classes used to simplify some commonly
-            # reoccuring RobTop class members together, alongside other common types
-            self._copy(f, "helpers.hpp")
+            # STL includes and PAD, needed by every target
+            self._copy(f, "core.hpp", HeaderMode.PARSE)
 
-            # enums
-            enums = (self._broma_path.parent / "include/Geode/Enums.hpp").resolve().as_posix()
-            f.write("// Geode/Enums.hpp\n")
-            self._copy(f, enums, HeaderMode.ENUMS_ONLY, comment=False)
+            if gd_headers:
+                # Geode's "SeedValue" classes
+                self._copy(f, "helpers.hpp")
 
-            # headers for these two can be found as part of Geode SDK
-            self._copy(f, "cocos2d.hpp", HeaderMode.PARSE)
-            self._copy(f, "fmod.hpp")
+            if enums_path is not None:
+                f.write("// Geode/Enums.hpp\n")
+                self._copy(f, str(enums_path), HeaderMode.ENUMS_ONLY, comment=False)
+                if not self._enums_count:
+                    raise ValueError(f"No 'enum class' declarations found in '{enums_path}'")
+
+            if gd_headers:
+                self._copy(f, "cocos2d.hpp", HeaderMode.PARSE)
+                self._copy(f, "fmod.hpp")
 
             f.write("// typedefs\n")
             f.write("enum class TodoReturn {}; // Geode placeholder for unknown return types\n\n")
