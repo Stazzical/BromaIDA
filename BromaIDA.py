@@ -41,11 +41,19 @@ from broma_ida.ui.main_form import MainForm
 from broma_ida.ui.wait_box import WaitBox
 from broma_ida.ui.ask_popup import AskPopup
 from broma_ida.ui.import_handler import IDAImportHandler
+from broma_ida.ui.qt_support import qt_bindings_safe, warn_if_qt_unsafe
 
 from pybroma import __version__ as pybroma_version
 
 
 SHELF_DIR = PlatformDirs(appname=PLUGIN_NAME, appauthor=False)
+
+
+def create_import_handler(*args, **kwargs) -> IDAImportHandler:
+    if qt_bindings_safe():
+        from broma_ida.ui.qt_import_handler import QtImportHandler
+        return QtImportHandler(*args, **kwargs)
+    return IDAImportHandler(*args, **kwargs)
 
 
 def check_auto_analysis() -> bool:
@@ -172,7 +180,7 @@ def on_import(form: MainForm, code: int = 0):
         broma_importer = BromaImporter(
             binfo, headers_path, entry_path,
             mode=IDBState().get_data("import.mode", DEFAULT_IMPORT_MODE.id),
-            handler=IDAImportHandler(DataManager()),
+            handler=create_import_handler(DataManager()),
         )
 
         if not ensure_snapshot(binfo, entry_path.name):
@@ -279,6 +287,8 @@ class BromaIDAPlugin(ida_plugin_t):
 
     def init(self):
         """Ran on plugin load."""
+        warn_if_qt_unsafe()
+
         ida_msg(
             f"{PLUGIN_NAME} v{__version__} initialized. "
             f"Using PyBroma version v{pybroma_version}.\n    {self.help}\n"

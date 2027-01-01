@@ -19,8 +19,6 @@ from broma_ida.ui.temp_jump_to_address import TempJumpToAddress
 from broma_ida.ui.ask_popup import AskPopup
 from broma_ida.ui.simple_popup import SimplePopup
 from broma_ida.ui.wait_box import WaitBox
-from broma_ida.ui.batch_popup import BatchPopup
-from broma_ida.ui.choice_list import ChoiceList, ChoiceRow
 
 
 class IDAImportHandler(SimpleImportHandler):
@@ -112,39 +110,36 @@ class IDAImportHandler(SimpleImportHandler):
         if self.option("always_overwrite_idb"):
             return super().resolve_name_conflicts(conflicts)
 
+        if len(conflicts) > 1:
+            choice = AskPopup(
+                f"{len(conflicts)} function names differ between Broma and the IDB.",
+                "Overwrite All", "Keep All", "Ask Each",
+                icon="WARNING", default=ASKBTN_BTN2
+            ).show()
+            if choice == ASKBTN_BTN1:
+                return {c.ea for c in conflicts}
+            if choice == ASKBTN_BTN2:
+                return set()
+
         overwrite: set[int] = set()
 
         for i, c in enumerate(conflicts):
-            rest = conflicts[i + 1:]
-
             while True:
-                popup = BatchPopup(
+                choice = AskPopup(
                     f"Conflict {i + 1} of {len(conflicts)}\n\n"
                     f"{hex(to_rva(c.ea))}: mismatch between "
                     f"Broma ({c.broma_name}) and IDB ({c.ida_name})!\n"
                     "Overwrite from Broma or keep current name?",
-                    first="Overwrite", second="Keep",
-                    remaining=len(rest), noun="conflict"
-                )
-                decision = popup.ask()
-
-                if decision == "cancel":
-                    if self._confirm_cancel():
-                        raise ImportCancelled
-                elif decision == "individual":
-                    chosen = self._choose_conflicts(conflicts[i:])
-                    if chosen is not None:
-                        return overwrite | chosen
-                else:
+                    "Overwrite", "Keep", "Cancel Import",
+                    icon="WARNING", default=ASKBTN_BTN2
+                ).show()
+                if choice != ASKBTN_BTN3:
                     break
+                if self._confirm_cancel():
+                    raise ImportCancelled
 
-            if decision == "second":
+            if choice == ASKBTN_BTN1:
                 overwrite.add(c.ea)
-
-            if popup.apply_to_rest:
-                if decision == "second":
-                    overwrite.update(r.ea for r in rest)
-                break
 
         return overwrite
 
@@ -157,22 +152,6 @@ class IDAImportHandler(SimpleImportHandler):
             "Cancel Import", "Go Back",
             icon="WARNING", default=0
         ).show() == ASKBTN_BTN1
-
-    @staticmethod
-    def _choose_conflicts(conflicts: Sequence[NameConflict]) -> set[int] | None:
-        return ChoiceList(
-            [
-                ChoiceRow(c.ea, (hex(to_rva(c.ea)), c.ida_name, c.broma_name))
-                for c in conflicts
-            ],
-            columns=("Address", "Current name (IDB)", "Name from Broma"),
-            intro=(
-                f"{len(conflicts)} function(s) already have a name in the "
-                "IDB that differ from the pending Broma file import.\n"
-                "Select which symbol to keep:"
-            ),
-            first="Keep", second="Overwrite"
-        ).ask()
 
     def name_taken(self, ea: int, owner_ea: int, name: str) -> bool:
         return AskPopup(
