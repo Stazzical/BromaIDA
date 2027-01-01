@@ -5713,15 +5713,19 @@ namespace cocos2d
 		bool m_bToRemove;			// 0x42
 		ccCArray* m_pHandlersToAdd; // 0x48
 		ccCArray* m_pHandlersToRemove;	// 0x50
+		#if BROMAIDA_GD_VERSION >= 22090
 		std::unordered_map<enumKeyCodes, std::vector<int>> m_pressedKeyActions; // 0x58
+		#endif
 		bool m_bShiftPressed;		// 0x98
 		bool m_bControlPressed;	// 0x99
 		bool m_bAltPressed;			// 0x9a
 		bool m_bCommandPressed;	// 0x9b
 		bool m_bBlockRepeat;		// 0x9c
+		#if BROMAIDA_GD_VERSION >= 22090
 		bool m_bLastRepeat;		// 0x9d
 		bool m_bCaptureMode;		// 0x9e
 		CCKeyboardActionManager* m_pActionManager;	// 0xa0
+		#endif
 	};
 
 	// @note RobTop Addition
